@@ -1,12 +1,15 @@
 const { chromium } = require('playwright');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const ARTIFACT_DIR = '/home/mcocdaa/.gemini/antigravity-cli/brain/3ab10846-a235-4655-be53-039a89d0f6f8';
-const BASE_URL = 'http://127.0.0.1:18080';
+const ARTIFACT_DIR = process.env.SITEFLOW_TEST_ARTIFACTS || path.join(os.tmpdir(), 'siteflow-ui-artifacts');
+const BASE_URL = process.env.SITEFLOW_TEST_URL || 'http://127.0.0.1:18080';
 
 async function main() {
+  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   const browser = await chromium.launch({
-    executablePath: '/home/mcocdaa/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome',
+    executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--no-sandbox', '--disable-setuid-sandbox']
   });
 
