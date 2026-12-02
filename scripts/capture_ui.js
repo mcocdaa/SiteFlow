@@ -1,13 +1,17 @@
 const { chromium } = require('playwright');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const ARTIFACT_DIR = '/home/mcocdaa/.gemini/antigravity-cli/brain/3ab10846-a235-4655-be53-039a89d0f6f8';
-const BASE_URL = 'http://127.0.0.1:8089';
+const ARTIFACT_DIR = process.env.SITEFLOW_TEST_ARTIFACTS || path.join(os.tmpdir(), 'siteflow-ui-artifacts');
+const BASE_URL = process.env.SITEFLOW_TEST_URL || 'http://127.0.0.1:8089';
+const ADMIN_PASSWORD = process.env.SITEFLOW_TEST_PASSWORD || 'siteflow_admin_2026';
 
 async function main() {
+  fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
   const browser = await chromium.launch({
     headless: true,
-    executablePath: '/home/mcocdaa/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome'
+    executablePath: process.env.CHROMIUM_PATH || undefined
   });
 
   // 1. Admin Dashboard (Dark & Light)
@@ -21,7 +25,7 @@ async function main() {
     console.log('Navigating to /login...');
     await page.goto(`${BASE_URL}/login`);
     await page.waitForSelector('input[name="password"]');
-    await page.fill('input[name="password"]', 'siteflow_admin_2026');
+    await page.fill('input[name="password"]', ADMIN_PASSWORD);
     await Promise.all([
       page.waitForNavigation({ waitUntil: 'networkidle' }),
       page.click('button[type="submit"]')
