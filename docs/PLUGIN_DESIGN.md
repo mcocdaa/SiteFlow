@@ -27,7 +27,7 @@
 | `meta` | `SurfaceMeta(type, slug, title, description, url, parent_chain)`，任何插件可安全读取 |
 | `context(audience)` | 页面语义数据。`visitor`：公开可见内容；`plugin`：提供给扩展插件与外部服务读取的过滤后内容（比 `visitor` 更严，如简历默认隐藏邮箱/电话/所在地）；`ai`：`plugin` 的向后兼容别名（`StaticSurface.context()` 中 `plugin` 与 `ai` 互作回退，再回退 `visitor`）；`admin`：完整管理数据 |
 | `slots` | 结构化注入插槽：`header` / `aside` / `overlay` / `footer` / `title_deco` / `icons`（同时向后兼容 `start` / `main_start` / `end`） |
-| `tokens` | 白名单 CSS 设计变量（`--accent`、`--accent-soft`、`--bg`、`--surface`、`--radius-card`、`--font-family` 等）与 `icon_overrides` 站内 SVG 图标覆盖；主题插件写、页面模板读 |
+| `tokens` | 白名单 CSS 设计变量（`--accent`、`--accent-soft`、`--bg`、`--surface`、`--radius-card`、`--font-family` 等）与 `icon_overrides` 站内 SVG 图标覆盖；主题插件写、页面模板读；另有四个通用角落避让变量 `--sf-corner-{br,bl,tr,tl}-offset`（默认 `0px`，由占据角落的悬浮组件设置，其他悬浮插件通过 `calc(... + var(--sf-corner-br-offset, 0px))` 避让，无需耦合具体插件类名） |
 | `items` | 页面的可列举条目（`SurfaceItem`：空间子项、博客文章、简历段落），支持 `layout` 类插件接管排布 |
 | `capabilities` | 布尔能力位集合：`has_content`、`has_children`、`has_items`、`has_posts`、`accepts_visitor_input`、`is_personal_profile`、`supports_layout` |
 
@@ -142,7 +142,7 @@ class PageSurface(Protocol):
 | 1 | 引入 `PageSurface` 契约，空间/博客/简历实现 `surface()` | PR #57：`app/surface.py`、`app/plugins/{space,blog,resume}` |
 | 2 | AI 对话上下文统一改走 `PageSurface` 序列化与隐私过滤 | PR #59, #64：`app/extensions/mascot_chat.py`、`ResumeApp.surface()`（`plugin` / `ai` 受众） |
 | 3 | 能力位（`requires`/`excludes`）替代硬编码 `targets` | PR #59：`app/extensions/base.py`、`app/extensions/registry.py`（含 `infer_capabilities_from_targets` 兼容） |
-| 4 | 结构化插槽、`tokens` 白名单与 `icon_overrides` | PR #58：`app/extensions/base.py`、`app/extensions/packs.py`、`app/extensions/registry.py` |
+| 4 | 结构化插槽、`tokens` 白名单与 `icon_overrides` | PR #58：`app/extensions/base.py`、`app/extensions/pack_schema.py`、`app/extensions/registry.py` |
 | 5 | 统一扩展渲染聚合通道（兼容声明式外部 pack 与内置扩展） | PR #55, #58：`build_render_bundle()` 统一汇总结构化插槽、旧槽位、变量与脚本资产 |
 | 6 | 三层分层继承（全站默认 → 父空间 → 当前页）与密钥安全继承 | PR #60, #63：`app/extensions/inheritance.py`、`site_settings` 表、三态 UI 与级联确认 |
 | 7 | `items` 暴露与空间排布布局插件 | PR #58：`app/extensions/space_layout.py`、`app/static/js/ext_space_layout.js` |
@@ -157,10 +157,21 @@ class PageSurface(Protocol):
 | 简历看板娘（`mascot`） | 内置交互插件 | 无（全页面通用） | `app/extensions/mascot.py` + `mascot_chat.py`；消费 `surface.context("plugin")`，提供简历专用默认提示词，联系方式与地区受简历「插件隐私控制」默认隐藏 |
 | 漂流瓶空间（`bottle`） | 内置交互应用 | 页面声明 `accepts_visitor_input, has_items` | `app/plugins/bottle/` + `app/submissions.py`；先审后发、投一捞一（签名 Cookie 积分且排除本人）、IP 哈希限频、防混淆禁链、蜜罐字段、后台审核/封禁/一键清空 |
 
-## 6. 持续保持的安全不变量
+## 6. 声明式插件包契约与单一真相源校验
+
+声明式外部插件包（如 [`mcocdaa/siteflow-plugins`](https://github.com/mcocdaa/siteflow-plugins)）由以下模块分责处理：
+
+- `app/extensions/pack_schema.py`：清单字段、白名单、容量限额、`requires`/`excludes` 能力位与 `targets`/`pages`（动态读取已注册页面类型，含 `bottle`）解析，并导出 `export_pack_contract()`。
+- `app/extensions/pack_extension.py`：磁盘已安装插件包的运行时封装与缓存。
+- `app/extensions/pack_validator.py`：ZIP / 目录 / 清单 / SVG / JS 语法校验，并提供独立 CLI：
+  - `python -m app.extensions.pack_validator <pack_dir> [--json]`：按 SiteFlow 生产口径离线校验任意插件包目录。
+  - `python -m app.extensions.pack_validator --export-contract [output.json]`：导出单一真相源契约 JSON，供外部插件仓库 CI 在无 SiteFlow 源码环境下零漂移校验。
+- `app/extensions/pack_lifecycle.py`：插件包上传、HTTPS/GitHub 订阅同步与卸载清理（按注册表动态清理全部可扩展页面类型的残留配置与媒体）。
+
+## 7. 持续保持的安全不变量
 
 - 严格遵守 [AGENTS.md](../AGENTS.md) 全部安全红线：静态作品持续使用 `CSP: sandbox`，模板输出经 Jinja 自动转义，`Markup` 仅来源于受控插件模板。
 - 声明式插件包仅加载白名单 CSS 变量、受限本地 SVG 图标与静态资产，不执行任何服务端远程代码；SVG 资产强制执行安全净化。
 - 外部平台外呼统一走 `app/og.py`，LLM 外呼沿用 `mascot_chat.py` 的公网 HTTPS 与私网 IP 校验。
 - 访客公开提交路由独立于 `admin_api`，仍强制同源校验、可见性/门禁校验（含 `project_password_version`）、防混淆禁链与 IP 限频。
-- base 层不得出现具体插件 ID 或页面类型字符串硬编码分支。
+- base 层不得出现具体插件 ID、页面类型或品牌名硬编码分支（由 `tests/test_architecture_boundaries.py` 强制校验）。

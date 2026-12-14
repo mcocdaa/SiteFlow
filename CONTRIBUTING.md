@@ -4,7 +4,7 @@
 
 ## 提交前准备
 
-1. **查阅设计与规范**：在开始编码前，请阅读 [AGENTS.md](AGENTS.md)、[DESIGN.md](DESIGN.md) 与 [docs/PLUGIN_DESIGN.md](docs/PLUGIN_DESIGN.md)，了解安全红线与架构契约。
+1. **查阅设计与规范**：在开始编码前，请阅读 [AGENTS.md](AGENTS.md)、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/PLUGIN_DESIGN.md](docs/PLUGIN_DESIGN.md)，了解安全红线与架构契约。
 2. **先提 Issue 讨论**：重大架构改动、新增内置应用或调整安全策略前，请先创建 Issue 对齐方案。
 3. **区分核心仓库与插件仓库**：
    - 涉及核心平台能力、安全防线、页面契约或内置应用 → 提交到本仓库（`SiteFlow`）。

@@ -18,7 +18,7 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir --timeout 100 --retries 5 -i "${PIP_INDEX_URL}" -r requirements.txt
 
 COPY app ./app
-COPY DESIGN.md README.md pyproject.toml ./
+COPY README.md pyproject.toml ./
 
 RUN mkdir -p /data && chown -R app:app /data /srv/siteflow
 USER app
