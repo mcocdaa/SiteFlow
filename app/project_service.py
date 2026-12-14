@@ -15,7 +15,6 @@ from app import stats, store, submissions
 from app.auth import hash_project_password
 from app.config import Config
 from app.deps import ServiceError
-from app.extensions.base import TargetType, capabilities_for_target
 from app.extensions.inheritance import (
     VALID_MODES,
     merge_layer_config,
@@ -33,12 +32,7 @@ from app.extensions.registry import get as get_extension
 from app.models import Project
 from app.og import OpenGraph, fetch_image, fetch_og
 from app.plugins import registry
-from app.plugins.base import InvalidContent
-from app.plugins.blog.plugin import _slug as normalize_post_slug
-from app.plugins.blog.plugin import validate_content as blog_content
-from app.plugins.bottle.plugin import validate_content as bottle_content
-from app.plugins.resume.plugin import validate_content as resume_content
-from app.plugins.space import validate_space_content
+from app.plugins.base import AppPlugin, InvalidContent
 from app.surface import Capability
 from app.uploads import (
     InvalidUpload,
@@ -46,14 +40,13 @@ from app.uploads import (
     extract_site,
     make_cover,
     remove_tree,
-    save_blog_media,
     save_cover,
+    save_project_media,
 )
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 COVER_LIMIT = 10 * 1024 * 1024
-BLOG_UPLOAD_KINDS = frozenset({"image", "cover", "bg"})
-CONTENT_EDITABLE_TYPES = frozenset({"blog", "resume", "bottle", "space"})
+POST_UPLOAD_KINDS = frozenset({"image", "cover", "bg"})
 
 
 def touch(project: Project) -> None:
@@ -64,25 +57,8 @@ def hostname_of(url: str) -> str:
     return (urlparse(url).hostname or "").replace("www.", "")
 
 
-def _target_of(project: Project) -> TargetType | None:
-    if project.type == "blog":
-        return "blog"
-    if project.type == "space":
-        return "space"
-    if project.type == "resume":
-        return "resume"
-    return None
-
-
 def capabilities_of(project: Project) -> frozenset[Capability] | None:
-    plugin = registry.get(project.type)
-    if plugin is None:
-        return None
-    caps = getattr(plugin, "capabilities", None)
-    if isinstance(caps, frozenset):
-        return caps
-    target = _target_of(project)
-    return capabilities_for_target(target) if target is not None else None
+    return registry.capabilities_for(project.type)
 
 
 def cleanup_unreferenced_media(
@@ -106,9 +82,18 @@ def validate_slug(slug: str) -> str:
     return slug
 
 
-def _validate_post_slug(post_slug: str, *, status_code: int = 400) -> str:
+def _normalize_post_slug(plugin: AppPlugin, value: object) -> str:
+    fn = getattr(plugin, "normalize_item_slug", None)
+    if callable(fn):
+        return str(fn(value))
+    text = value.strip()[:100] if isinstance(value, str) else ""
+    text = re.sub(r"[\s%?#]+", "-", text)
+    return text.replace("/", "-").replace("\\", "-").strip("-.")[:100]
+
+
+def _validate_post_slug(plugin: AppPlugin, post_slug: str, *, status_code: int = 400) -> str:
     cleaned = post_slug.strip() if isinstance(post_slug, str) else ""
-    normalized = normalize_post_slug(cleaned)
+    normalized = _normalize_post_slug(plugin, cleaned)
     if not cleaned or not normalized or normalized != cleaned or ".." in cleaned:
         raise ServiceError(
             "文章网址标识不能为空或包含非法字符",
@@ -119,14 +104,17 @@ def _validate_post_slug(post_slug: str, *, status_code: int = 400) -> str:
     return cleaned
 
 
-def _require_blog(project: Project) -> None:
-    if project.type != "blog":
+def _require_posts_plugin(project: Project) -> tuple[AppPlugin, frozenset[Capability]]:
+    plugin = registry.get(project.type)
+    caps = capabilities_of(project)
+    if plugin is None or caps is None or "has_posts" not in caps:
         raise ServiceError(
             "目标项目不是博客",
             400,
             code="not_a_blog",
-            hint="仅 blog 类型项目支持文章与博客媒体操作",
+            hint="仅支持文章列表能力的应用项目支持文章与媒体操作",
         )
+    return plugin, caps
 
 
 def _validate_parent(db: Session, parent: Project) -> Project:
@@ -136,7 +124,7 @@ def _validate_parent(db: Session, parent: Project) -> Project:
             "只有可包含子项的应用可以嵌套",
             400,
             code="invalid_parent",
-            hint="父级必须是空间（space）类型",
+            hint="父级必须是可包含子项的容器应用",
         )
     if store.depth(db, parent) >= 3:
         raise ServiceError(
@@ -218,20 +206,15 @@ def resolve_parent_by_slug(db: Session, parent_slug: str | None) -> Project | No
 
 
 def _parse_raw_content(project: Project, config: Config, *, strict: bool = False) -> dict[str, Any]:
-    if project.type == "blog":
-        return blog_content(project.content, strict=strict, project_slug=project.slug, config=config)
-    if project.type == "space":
-        return validate_space_content(
-            project.content,
-            strict=strict,
-            project_slug=project.slug,
-            config=config,
-        )
-    if project.type == "resume":
-        return resume_content(project.content, strict=strict, project_slug=project.slug, config=config)
-    if project.type == "bottle":
-        return bottle_content(project.content, strict=strict, project_slug=project.slug, config=config)
-    return {}
+    plugin = registry.get(project.type)
+    if plugin is None:
+        return {}
+    return plugin.parse_content(
+        project.content,
+        strict=strict,
+        project_slug=project.slug,
+        config=config,
+    )
 
 
 def parsed_project_content(
@@ -406,11 +389,12 @@ def create_app_project(
 ) -> Project:
     plugin = registry.get(app_type)
     if plugin is None:
+        supported = "、".join(registry.extensible_types())
         raise ServiceError(
             "不支持的应用类型",
             400,
             code="unsupported_app_type",
-            hint="支持的应用类型：space、resume、blog、bottle",
+            hint=f"支持的应用类型：{supported}",
         )
     parent = resolve_parent_by_id(db, parent_id)
     clean_title = (title.strip() or plugin.label)[:200]
@@ -570,13 +554,17 @@ def patch_project_meta(
     if description is not None:
         clean_desc = description.strip()[:500]
 
-    if project.type == "blog" and (clean_title is not None or clean_desc is not None):
-        blog = blog_content(project.content, project_slug=project.slug, config=config)
-        if clean_title is not None:
-            blog["title"] = clean_title
-        if clean_desc is not None:
-            blog["description"] = clean_desc
-        project.content = json.dumps(blog, ensure_ascii=False)
+    plugin = registry.get(project.type)
+    if plugin is not None and (clean_title is not None or clean_desc is not None):
+        synced = plugin.sync_project_meta(
+            project.content,
+            title=clean_title,
+            description=clean_desc,
+            project_slug=project.slug,
+            config=config,
+        )
+        if synced is not None:
+            project.content = json.dumps(synced, ensure_ascii=False)
 
     if clean_title is not None:
         project.title = clean_title
@@ -604,14 +592,8 @@ def patch_project_meta(
     return project
 
 
-def _invalid_object_message(project_type: str) -> str:
-    if project_type == "blog":
-        return "博客内容必须是 JSON 对象"
-    if project_type == "resume":
-        return "简历内容必须是 JSON 对象"
-    if project_type == "bottle":
-        return "漂流瓶配置必须是 JSON 对象"
-    return "空间配置必须是 JSON 对象"
+def _invalid_object_message(plugin: AppPlugin) -> str:
+    return f"{plugin.content_label}必须是 JSON 对象"
 
 
 def patch_project_content(
@@ -622,59 +604,23 @@ def patch_project_content(
     *,
     merge: bool = True,
 ) -> dict[str, Any]:
-    if project.type not in CONTENT_EDITABLE_TYPES:
+    plugin = registry.get(project.type)
+    if plugin is None:
+        supported = "、".join(registry.extensible_types())
         raise ServiceError(
             "该类型不支持内容编辑",
             400,
             code="unsupported_content_type",
-            hint="仅 blog、resume、bottle、space 类型支持内容编辑",
+            hint=f"仅 {supported} 类型支持内容编辑",
         )
     if not isinstance(incoming, dict):
-        raise ServiceError(_invalid_object_message(project.type), 422, code="invalid_content")
+        raise ServiceError(_invalid_object_message(plugin), 422, code="invalid_content")
 
     ext_caps = capabilities_of(project)
     existing_parsed = _parse_raw_content(project, config, strict=False)
     old_media = referenced_media_urls(existing_parsed, capabilities=ext_caps, config=config)
 
-    if merge:
-        candidate: dict[str, Any] = dict(existing_parsed)
-        for key, value in incoming.items():
-            if (
-                project.type == "resume"
-                and key == "basics"
-                and isinstance(value, dict)
-                and isinstance(existing_parsed.get("basics"), dict)
-            ):
-                existing_basics = existing_parsed["basics"]
-                merged_basics = dict(existing_basics)
-                merged_basics.update(value)
-                if isinstance(existing_basics.get("location"), dict) and isinstance(
-                    value.get("location"), dict
-                ):
-                    merged_loc = dict(existing_basics["location"])
-                    merged_loc.update(value["location"])
-                    merged_basics["location"] = merged_loc
-                candidate["basics"] = merged_basics
-            elif (
-                project.type == "resume"
-                and key == "ai_visibility"
-                and isinstance(value, dict)
-                and isinstance(existing_parsed.get("ai_visibility"), dict)
-            ):
-                merged_vis = dict(existing_parsed["ai_visibility"])
-                merged_vis.update(value)
-                candidate["ai_visibility"] = merged_vis
-            else:
-                candidate[key] = value
-    else:
-        candidate = dict(incoming)
-        if project.type == "resume":
-            existing_basics = existing_parsed.get("basics")
-            existing_image = existing_basics.get("image") if isinstance(existing_basics, dict) else ""
-            if isinstance(existing_image, str) and existing_image:
-                incoming_basics = candidate.get("basics")
-                if isinstance(incoming_basics, dict) and "image" not in incoming_basics:
-                    candidate["basics"] = {**incoming_basics, "image": existing_image}
+    candidate = plugin.prepare_content_patch(existing_parsed, incoming, merge=merge)
 
     if "extensions" not in incoming:
         if existing_parsed.get("extensions"):
@@ -690,35 +636,12 @@ def patch_project_content(
         )
 
     try:
-        merged_raw = json.dumps(candidate, ensure_ascii=False)
-        if project.type == "blog":
-            validated = blog_content(
-                merged_raw,
-                strict=True,
-                project_slug=project.slug,
-                config=config,
-            )
-        elif project.type == "resume":
-            validated = resume_content(
-                merged_raw,
-                strict=True,
-                project_slug=project.slug,
-                config=config,
-            )
-        elif project.type == "bottle":
-            validated = bottle_content(
-                merged_raw,
-                strict=True,
-                project_slug=project.slug,
-                config=config,
-            )
-        else:
-            validated = validate_space_content(
-                candidate,
-                strict=True,
-                project_slug=project.slug,
-                config=config,
-            )
+        validated = plugin.parse_content(
+            candidate,
+            strict=True,
+            project_slug=project.slug,
+            config=config,
+        )
     except InvalidContent as exc:
         raise ServiceError(str(exc), 422, code="invalid_content") from exc
 
@@ -801,8 +724,8 @@ def list_blog_posts(
     q: str | None = None,
     include_body: bool = False,
 ) -> list[dict[str, Any]]:
-    _require_blog(project)
-    content = blog_content(project.content, project_slug=project.slug, config=config)
+    plugin, _ = _require_posts_plugin(project)
+    content = plugin.parse_content(project.content, strict=False, project_slug=project.slug, config=config)
     tag_clean = tag.strip().lower() if isinstance(tag, str) and tag.strip() else ""
     q_clean = q.strip().lower() if isinstance(q, str) and q.strip() else ""
     items: list[dict[str, Any]] = []
@@ -826,8 +749,8 @@ def list_blog_posts(
 
 
 def get_blog_post(config: Config, project: Project, post_slug: str) -> dict[str, Any]:
-    _require_blog(project)
-    content = blog_content(project.content, project_slug=project.slug, config=config)
+    plugin, _ = _require_posts_plugin(project)
+    content = plugin.parse_content(project.content, strict=False, project_slug=project.slug, config=config)
     post = next((item for item in content["posts"] if item["slug"] == post_slug), None)
     if post is None:
         raise ServiceError(
@@ -857,19 +780,21 @@ def _persist_blog_posts(
     db: Session,
     config: Config,
     project: Project,
+    plugin: AppPlugin,
+    caps: frozenset[Capability],
     content: dict[str, Any],
     candidate: dict[str, Any],
     old_media: set[str],
 ) -> dict[str, Any]:
     try:
-        validated = blog_content(
-            json.dumps(content, ensure_ascii=False),
+        validated = plugin.parse_content(
+            content,
             strict=True,
             project_slug=project.slug,
             config=config,
         )
-        saved = blog_content(
-            json.dumps({"posts": [candidate]}, ensure_ascii=False),
+        saved = plugin.parse_content(
+            {"posts": [candidate]},
             strict=True,
             project_slug=project.slug,
             config=config,
@@ -883,7 +808,7 @@ def _persist_blog_posts(
         config,
         project.slug,
         old_media,
-        referenced_media_urls(validated, target="blog", config=config),
+        referenced_media_urls(validated, capabilities=caps, config=config),
     )
     return _decorate_post(project, saved, include_body=True)
 
@@ -894,11 +819,11 @@ def create_blog_post(
     project: Project,
     data: dict[str, Any],
 ) -> dict[str, Any]:
-    _require_blog(project)
+    plugin, caps = _require_posts_plugin(project)
     if not isinstance(data, dict):
         raise ServiceError("文章格式不正确", 422, code="invalid_post")
-    content = blog_content(project.content, project_slug=project.slug, config=config)
-    old_media = referenced_media_urls(content, target="blog", config=config)
+    content = plugin.parse_content(project.content, strict=False, project_slug=project.slug, config=config)
+    old_media = referenced_media_urls(content, capabilities=caps, config=config)
     candidate = dict(data)
     raw_title = candidate.get("title")
     title_clean = raw_title.strip() if isinstance(raw_title, str) else ""
@@ -907,7 +832,9 @@ def create_blog_post(
     raw_date = candidate.get("date")
     if raw_date is None or (isinstance(raw_date, str) and not raw_date.strip()):
         candidate["date"] = datetime.now(UTC).strftime("%Y-%m-%d")
-    target_slug = normalize_post_slug(candidate.get("slug")) or normalize_post_slug(title_clean)
+    target_slug = _normalize_post_slug(plugin, candidate.get("slug")) or _normalize_post_slug(
+        plugin, title_clean
+    )
     if not target_slug:
         raise ServiceError("文章网址标识不能为空或重复，请修改后重试", 422, code="invalid_post_slug")
     if any(post["slug"] == target_slug for post in content["posts"]):
@@ -918,7 +845,7 @@ def create_blog_post(
             hint="请更换 slug，或改用幂等 PUT 更新 / PATCH 局部修改",
         )
     content["posts"].append(candidate)
-    return _persist_blog_posts(db, config, project, content, candidate, old_media)
+    return _persist_blog_posts(db, config, project, plugin, caps, content, candidate, old_media)
 
 
 def upsert_blog_post(
@@ -928,12 +855,12 @@ def upsert_blog_post(
     post_slug: str,
     data: dict[str, Any],
 ) -> tuple[dict[str, Any], bool]:
-    _require_blog(project)
+    plugin, caps = _require_posts_plugin(project)
     if not isinstance(data, dict):
         raise ServiceError("文章格式不正确", 422, code="invalid_post")
-    cleaned_slug = _validate_post_slug(post_slug, status_code=400)
-    content = blog_content(project.content, project_slug=project.slug, config=config)
-    old_media = referenced_media_urls(content, target="blog", config=config)
+    cleaned_slug = _validate_post_slug(plugin, post_slug, status_code=400)
+    content = plugin.parse_content(project.content, strict=False, project_slug=project.slug, config=config)
+    old_media = referenced_media_urls(content, capabilities=caps, config=config)
     posts = content["posts"]
     index = next((i for i, post in enumerate(posts) if post["slug"] == cleaned_slug), None)
     created = index is None
@@ -958,7 +885,7 @@ def upsert_blog_post(
             candidate["meta"] = merged_meta
         posts[index] = candidate
 
-    saved = _persist_blog_posts(db, config, project, content, candidate, old_media)
+    saved = _persist_blog_posts(db, config, project, plugin, caps, content, candidate, old_media)
     return saved, created
 
 
@@ -971,11 +898,11 @@ def patch_blog_post(
     *,
     new_slug: str | None = None,
 ) -> dict[str, Any]:
-    _require_blog(project)
+    plugin, caps = _require_posts_plugin(project)
     if not isinstance(patch, dict):
         raise ServiceError("文章格式不正确", 422, code="invalid_post")
-    content = blog_content(project.content, project_slug=project.slug, config=config)
-    old_media = referenced_media_urls(content, target="blog", config=config)
+    content = plugin.parse_content(project.content, strict=False, project_slug=project.slug, config=config)
+    old_media = referenced_media_urls(content, capabilities=caps, config=config)
     posts = content["posts"]
     index = next((i for i, post in enumerate(posts) if post["slug"] == post_slug), None)
     if index is None:
@@ -1004,7 +931,7 @@ def patch_blog_post(
             candidate["meta"] = merged_meta
 
     if new_slug is not None:
-        cleaned_new = _validate_post_slug(new_slug, status_code=422)
+        cleaned_new = _validate_post_slug(plugin, new_slug, status_code=422)
         if cleaned_new != post_slug and any(
             i != index and post["slug"] == cleaned_new for i, post in enumerate(posts)
         ):
@@ -1017,13 +944,13 @@ def patch_blog_post(
         candidate["slug"] = cleaned_new
 
     posts[index] = candidate
-    return _persist_blog_posts(db, config, project, content, candidate, old_media)
+    return _persist_blog_posts(db, config, project, plugin, caps, content, candidate, old_media)
 
 
 def delete_blog_post(db: Session, config: Config, project: Project, post_slug: str) -> None:
-    _require_blog(project)
-    content = blog_content(project.content, project_slug=project.slug, config=config)
-    old_media = referenced_media_urls(content, target="blog", config=config)
+    plugin, caps = _require_posts_plugin(project)
+    content = plugin.parse_content(project.content, strict=False, project_slug=project.slug, config=config)
+    old_media = referenced_media_urls(content, capabilities=caps, config=config)
     if not any(post["slug"] == post_slug for post in content["posts"]):
         raise ServiceError(
             "文章不存在，请返回文章列表",
@@ -1039,7 +966,7 @@ def delete_blog_post(db: Session, config: Config, project: Project, post_slug: s
         config,
         project.slug,
         old_media,
-        referenced_media_urls(content, target="blog", config=config),
+        referenced_media_urls(content, capabilities=caps, config=config),
     )
 
 
@@ -1052,9 +979,9 @@ def upload_blog_media(
     filename: str = "",
     content_type: str = "",
 ) -> dict[str, str]:
-    _require_blog(project)
+    _require_posts_plugin(project)
     cleaned_kind = kind.strip() if isinstance(kind, str) else ""
-    if cleaned_kind not in BLOG_UPLOAD_KINDS:
+    if cleaned_kind not in POST_UPLOAD_KINDS:
         raise ServiceError(
             "不支持的图片用途，仅支持 image、cover 或 bg",
             400,
@@ -1064,8 +991,9 @@ def upload_blog_media(
     if len(raw) > COVER_LIMIT:
         raise ServiceError("图片不能超过 10MB", 413, code="file_too_large")
     try:
-        url = save_blog_media(
+        url = save_project_media(
             config,
+            project.type,
             project.slug,
             cleaned_kind,
             raw,

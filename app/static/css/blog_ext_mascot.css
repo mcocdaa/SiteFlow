@@ -1327,9 +1327,32 @@
   }
 }
 
+body.has-mascot.mascot-right {
+  --sf-corner-br-offset: 100px;
+}
+
+body.has-mascot.mascot-left {
+  --sf-corner-bl-offset: 100px;
+}
+
 @media (max-width: 768px) {
   .sf-mascot-hide-mobile {
     display: none;
+  }
+
+  body.has-mascot:not(.mascot-mobile-visible) {
+    --sf-corner-br-offset: 0px;
+    --sf-corner-bl-offset: 0px;
+  }
+}
+
+@media (max-width: 640px) {
+  body.has-mascot.mascot-right.mascot-mobile-visible {
+    --sf-corner-br-offset: 98px;
+  }
+
+  body.has-mascot.mascot-left.mascot-mobile-visible {
+    --sf-corner-bl-offset: 98px;
   }
 }
 

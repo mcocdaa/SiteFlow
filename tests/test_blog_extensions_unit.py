@@ -5,11 +5,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import stats, store, uploads
-from app.main import app
-from app.models import Project
-from app.plugins.base import InvalidContent
-from app.plugins.blog.extensions import (
-    BaseBlogExtension,
+from app.extensions.base import BaseExtension, sanitize_image_url
+from app.extensions.registry import (
     active_extensions,
     all_extensions,
     build_admin_catalog,
@@ -18,10 +15,12 @@ from app.plugins.blog.extensions import (
     get,
     normalize_extensions,
     normalize_post_meta,
-    referenced_blog_media_urls,
+    referenced_media_urls,
     register,
-    sanitize_image_url,
 )
+from app.main import app
+from app.models import Project
+from app.plugins.base import InvalidContent
 from app.templating import static_url, templates
 from tests.test_apps import create_app
 from tests.test_flow import auth_headers, login, make_png
@@ -32,12 +31,12 @@ def _blog_project(slug: str = "my-blog") -> Project:
 
 
 def test_catalog_registration_and_schema_shape() -> None:
-    ids = [ext.id for ext in all_extensions()]
+    ids = [ext.id for ext in all_extensions(target="blog")]
     assert ids == ["post_cover", "post_background", "mascot"]
     assert get("post_cover") is not None
     assert get("unknown_ext") is None
 
-    catalog = build_admin_catalog({"title": "旧博客", "posts": []})
+    catalog = build_admin_catalog({"title": "旧博客", "posts": []}, target="blog")
     assert len(catalog) == 3
     for item in catalog:
         assert item["installed"] is False
@@ -81,7 +80,7 @@ def test_catalog_registration_and_schema_shape() -> None:
 
 
 def test_register_rejects_invalid_id() -> None:
-    bad = BaseBlogExtension()
+    bad = BaseExtension()
     bad.id = "Bad-Id!"
     with pytest.raises(ValueError):
         register(bad)
@@ -91,9 +90,9 @@ def test_vanilla_and_legacy_blog_zero_footprint() -> None:
     project = _blog_project()
     legacy_posts: list[dict[str, Any]] = [{"slug": "p1", "title": "旧文", "body": "内容"}]
     legacy: dict[str, Any] = {"title": "旧博客", "posts": legacy_posts}
-    assert active_extensions(legacy) == []
+    assert active_extensions(legacy, target="blog") == []
 
-    list_bundle = build_render_bundle("list", project, legacy, posts=legacy_posts)
+    list_bundle = build_render_bundle("list", project, legacy, posts=legacy_posts, target="blog")
     assert list_bundle["css_files"] == []
     assert list_bundle["js_files"] == []
     assert list_bundle["body_classes"] == []
@@ -102,7 +101,7 @@ def test_vanilla_and_legacy_blog_zero_footprint() -> None:
     assert list_bundle["list_card_templates"] == []
     assert list_bundle["contexts"] == {}
 
-    post_bundle = build_render_bundle("post", project, legacy, post=legacy_posts[0])
+    post_bundle = build_render_bundle("post", project, legacy, post=legacy_posts[0], target="blog")
     assert post_bundle["css_files"] == []
     assert post_bundle["post_header_templates"] == []
 
@@ -169,6 +168,7 @@ def test_normalize_extensions_and_post_meta() -> None:
         },
         strict=False,
         project_slug="demo",
+        target="blog",
     )
     assert set(normalized.keys()) == {"post_cover", "post_background", "mascot"}
     assert normalized["post_cover"]["config"]["aspect_ratio"] == "21/9"
@@ -176,26 +176,30 @@ def test_normalize_extensions_and_post_meta() -> None:
     assert normalized["mascot"]["config"]["tips"] == ["第一条", "第二条", "第三条"]
 
     with pytest.raises(InvalidContent):
-        normalize_extensions({"ghost": {"installed": True}}, strict=True)
+        normalize_extensions({"ghost": {"installed": True}}, strict=True, target="blog")
     with pytest.raises(InvalidContent):
         normalize_extensions(
             {"post_background": {"installed": True, "config": {"opacity": 0.9}}},
             strict=True,
+            target="blog",
         )
     with pytest.raises(InvalidContent):
         normalize_extensions(
             {"post_background": {"installed": True, "config": {"preset": "invalid"}}},
             strict=True,
+            target="blog",
         )
     with pytest.raises(InvalidContent):
         normalize_extensions(
             {"post_background": {"installed": True, "config": {"opacity": True}}},
             strict=True,
+            target="blog",
         )
     with pytest.raises(InvalidContent):
         normalize_extensions(
             {"mascot": {"installed": True, "config": {"position": "top"}}},
             strict=True,
+            target="blog",
         )
 
     assert normalize_post_meta({}) == {}
@@ -263,7 +267,7 @@ def test_render_bundles_templates_and_xss_safety() -> None:
         },
     }
 
-    list_bundle = build_render_bundle("list", project, blog, posts=posts)
+    list_bundle = build_render_bundle("list", project, blog, posts=posts, target="blog")
     assert list_bundle["css_files"] == [
         static_url("/static/css/blog_ext_cover.css"),
         static_url("/static/css/blog_ext_background.css"),
@@ -296,7 +300,7 @@ def test_render_bundles_templates_and_xss_safety() -> None:
     assert "&#34;" in card_html or "&quot;" in card_html
     assert card_tpl.render(post=posts[1], ext=list_bundle).strip() == ""
 
-    post_bundle = build_render_bundle("post", project, blog, post=posts[0])
+    post_bundle = build_render_bundle("post", project, blog, post=posts[0], target="blog")
     assert "has-blog-bg" in post_bundle["body_classes"]
     assert "blog-bg-preset-aurora" in post_bundle["body_classes"]
     assert "has-blog-bg-card" in post_bundle["body_classes"]
@@ -329,7 +333,7 @@ def test_render_bundles_templates_and_xss_safety() -> None:
     assert 'data-ext-preview="meta.cover"' in editor_html
     assert "style=" not in editor_html and "<script" not in editor_html
 
-    refs = referenced_blog_media_urls(blog)
+    refs = referenced_media_urls(blog, target="blog")
     assert refs == {
         "/media/blog/demo/cover-abcdef0123456789.webp",
         "/media/blog/demo/bg-abcdef0123456789.webp",

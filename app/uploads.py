@@ -681,7 +681,10 @@ def save_project_media(
         raise InvalidUpload("不支持的媒体类型")
     if not _BLOG_SLUG_RE.match(slug):
         raise InvalidUpload("无效的项目标识")
-    namespace = "blog" if project_type == "blog" else "ext"
+    from app.plugins import registry as plugins_registry
+
+    plugin = plugins_registry.get(project_type)
+    namespace = (plugin.media_namespace if plugin is not None else "") or "ext"
     folder = config.data / "media" / namespace / slug
     folder.mkdir(parents=True, exist_ok=True)
     existing_count = sum(1 for entry in folder.iterdir() if entry.is_file())

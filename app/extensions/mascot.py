@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -8,11 +9,13 @@ from urllib.parse import urlparse
 from markupsafe import Markup
 
 from app.extensions.base import (
+    EXT_ID_RE,
     BaseExtension,
     ConfigField,
     ConfigOption,
     PageKind,
     TargetType,
+    is_project_media_url,
     sanitize_bool,
     sanitize_choice,
     sanitize_image_url,
@@ -23,7 +26,7 @@ from app.extensions.base import (
 from app.models import Project
 from app.plugins.base import InvalidContent
 from app.surface import Capability
-from app.templating import static_url
+from app.templating import STATIC_DIR, static_url
 
 
 @dataclass(frozen=True)
@@ -38,25 +41,68 @@ class MascotCharacterSpec:
         return dict(self.poses)
 
 
-MASCOT_CHARACTER_SPECS: tuple[MascotCharacterSpec, ...] = (
+_INLINE_CHARACTER_SPECS: tuple[MascotCharacterSpec, ...] = (
     MascotCharacterSpec("cat", "blog.ext.mascot.char_cat", "星光小猫"),
     MascotCharacterSpec("dog", "blog.ext.mascot.char_dog", "元气柴犬"),
     MascotCharacterSpec("whale", "blog.ext.mascot.char_whale", "深蓝小鲸鱼"),
     MascotCharacterSpec("gemini_cat", "blog.ext.mascot.char_gemini_cat", "星尘双子猫"),
     MascotCharacterSpec("slime", "blog.ext.mascot.char_slime", "水滴史莱姆"),
     MascotCharacterSpec("vocaloid", "blog.ext.mascot.char_vocaloid", "银发歌姬"),
-    MascotCharacterSpec(
-        "dafeiyu",
-        "blog.ext.mascot.char_dafeiyu",
-        "DeepSeek 大肥鱼",
-        kind="pose_svg",
-        poses=(
-            ("idle", "img/mascot/dafeiyu/idle.svg"),
-            ("thinking", "img/mascot/dafeiyu/thinking.svg"),
-            ("speaking", "img/mascot/dafeiyu/speaking.svg"),
-            ("tap", "img/mascot/dafeiyu/tap.svg"),
-        ),
-    ),
+)
+
+
+def _discover_pose_character_specs() -> tuple[MascotCharacterSpec, ...]:
+    root = STATIC_DIR / "img" / "mascot"
+    if not root.is_dir():
+        return ()
+    discovered: list[MascotCharacterSpec] = []
+    for entry in sorted(root.iterdir()):
+        if not entry.is_dir() or entry.is_symlink():
+            continue
+        manifest_path = entry / "manifest.json"
+        if not manifest_path.is_file() or manifest_path.is_symlink():
+            continue
+        try:
+            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(raw, dict):
+            continue
+        char_id = str(raw.get("id", "")).strip()
+        if not char_id or char_id != entry.name or not EXT_ID_RE.match(char_id):
+            continue
+        label_key = str(raw.get("label_key", "")).strip()
+        label_default = str(raw.get("label_default", "")).strip() or char_id
+        raw_poses = raw.get("poses")
+        if not isinstance(raw_poses, list) or not raw_poses:
+            continue
+        poses: list[tuple[str, str]] = []
+        valid = True
+        for pose in raw_poses:
+            if not isinstance(pose, str) or not EXT_ID_RE.match(pose):
+                valid = False
+                break
+            pose_file = entry / f"{pose}.svg"
+            if not pose_file.is_file() or pose_file.is_symlink():
+                valid = False
+                break
+            poses.append((pose, f"img/mascot/{char_id}/{pose}.svg"))
+        if valid and poses:
+            discovered.append(
+                MascotCharacterSpec(
+                    id=char_id,
+                    label_key=label_key,
+                    label_default=label_default,
+                    kind="pose_svg",
+                    poses=tuple(poses),
+                )
+            )
+    return tuple(discovered)
+
+
+MASCOT_CHARACTER_SPECS: tuple[MascotCharacterSpec, ...] = (
+    *_INLINE_CHARACTER_SPECS,
+    *_discover_pose_character_specs(),
 )
 MASCOT_CHARACTERS: tuple[str, ...] = tuple(spec.id for spec in MASCOT_CHARACTER_SPECS)
 MASCOT_CHARACTER_MAP: dict[str, MascotCharacterSpec] = {spec.id: spec for spec in MASCOT_CHARACTER_SPECS}
@@ -130,29 +176,6 @@ LEGACY_DEFAULT_SYSTEM_PROMPTS = frozenset(
     }
 )
 
-_RESUME_GREETING = "你好！欢迎查看这份简历，想了解经历、项目或技能可以直接问我～"
-_RESUME_TIPS: tuple[str, ...] = (
-    "# 每行一条点击提示语；以 # 开头的行为注释，不会展示给访客",
-    "# 可用变量：{progress} 浏览进度(%)，{heading} 当前板块，{title} 标题，{site} 站点名，{time} 时段问候",
-    "想快速了解候选人的核心项目与技术栈？直接问我就好～",
-    "正在浏览「{heading}」，可以让我帮忙总结亮点哦～",
-    "已浏览 {progress}%，点击右上角支持一键打印或导出 PDF～",
-    "{time}好！有任何关于工作经历或技能匹配的问题都可以问我",
-)
-_RESUME_SYSTEM_PROMPT = (
-    "你是这份在线简历的看板娘助手，请使用友好、专业、简洁且与访客一致的语言，"
-    "基于提供的简历上下文介绍候选人的工作经历、项目成果、教育背景与核心技能。"
-    "请严格以页面提供的信息为准，绝不编造未提及的经历、数据或联系方式；"
-    "若访客询问未提供或已对 AI 隐藏的联系方式、地区等隐私信息，请礼貌说明暂未向 AI 公开，建议通过简历页面公开信息联系。"
-)
-_PAGE_TYPE_DEFAULTS: dict[str, dict[str, Any]] = {
-    "resume": {
-        "greeting": _RESUME_GREETING,
-        "tips": list(_RESUME_TIPS),
-        "system_prompt": _RESUME_SYSTEM_PROMPT,
-        "chat_access": "admin",
-    },
-}
 _DEFAULT_TIP_VARIANTS: tuple[list[str], ...] = (
     DEFAULT_TIPS,
     LEGACY_DEFAULT_TIPS,
@@ -162,13 +185,15 @@ _DEFAULT_TIP_VARIANTS: tuple[list[str], ...] = (
 
 
 def resolve_effective_defaults(page_type: str) -> dict[str, Any]:
+    from app.plugins import registry as plugins_registry
+
     base: dict[str, Any] = {
         "greeting": DEFAULT_GREETING,
         "tips": list(DEFAULT_TIPS),
         "system_prompt": DEFAULT_SYSTEM_PROMPT,
         "chat_access": "admin",
     }
-    override = _PAGE_TYPE_DEFAULTS.get(page_type)
+    override = plugins_registry.assistant_defaults_for(page_type)
     if override is not None:
         return {
             "greeting": str(override.get("greeting", base["greeting"])),
@@ -304,7 +329,7 @@ class MascotExtension(BaseExtension):
     id = "mascot"
     requires: frozenset[Capability] = frozenset()
     excludes: frozenset[Capability] = frozenset()
-    targets: tuple[TargetType, ...] = ("blog", "space", "resume")
+    targets: tuple[TargetType, ...] = ()
     name = "看板娘"
     name_key = "blog.ext.mascot.name"
     description = "纯本地多角色矢量看板娘，支持自由拖拽、自定义头像与 DeepSeek AI 流式对话。"
@@ -714,8 +739,8 @@ class MascotExtension(BaseExtension):
 
     def local_media_urls(self, config: dict[str, Any]) -> list[str]:
         url = config.get("custom_avatar")
-        if isinstance(url, str) and url.startswith(("/media/blog/", "/media/ext/")):
-            return [url]
+        if is_project_media_url(url):
+            return [str(url)]
         return []
 
     def body_classes(
@@ -759,10 +784,10 @@ class MascotExtension(BaseExtension):
         chat_enabled = has_api_key and (chat_access == "public" or (chat_access == "admin" and is_admin))
         content_dict = content if isinstance(content, dict) else {}
         project_title = str(content_dict.get("title") or project.title or "").strip()
-        is_post = page == "post" and isinstance(post, dict)
-        post_slug = str(post.get("slug", "")) if is_post and post is not None else ""
-        post_title = str(post.get("title", "")).strip() if is_post and post is not None else ""
-        post_words = len(str(post.get("body", ""))) if is_post and post is not None else 0
+        has_item = isinstance(post, dict) and bool(post)
+        post_slug = str(post.get("slug", "")) if has_item and post is not None else ""
+        post_title = str(post.get("title", "")).strip() if has_item and post is not None else ""
+        post_words = len(str(post.get("body", ""))) if has_item and post is not None else 0
         payload: dict[str, Any] = {
             "slug": project.slug,
             "page": page,
@@ -814,44 +839,6 @@ class MascotExtension(BaseExtension):
             post=post,
             is_admin=is_admin,
         )
-
-    def render_list_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        posts: list[dict[str, Any]],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return self._build_context(page="list", project=project, config=config, content=blog)
-
-    def render_post_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        post: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return self._build_context(page="post", project=project, config=config, content=blog, post=post)
-
-    def render_space_context(
-        self,
-        *,
-        project: Project,
-        content: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return self._build_context(page="space", project=project, config=config, content=content)
-
-    def render_resume_context(
-        self,
-        *,
-        project: Project,
-        content: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return self._build_context(page="resume", project=project, config=config, content=content)
 
     def inject_body_html(
         self,

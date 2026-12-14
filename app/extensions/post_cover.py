@@ -147,44 +147,50 @@ class PostCoverExtension(BaseExtension):
             else []
         )
 
-    def render_list_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        posts: list[dict[str, Any]],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        aspect_class = ASPECT_RATIOS.get(str(config.get("aspect_ratio", "16/9")), "ratio-16-9")
-        show = bool(config.get("show_in_list", True))
-        default_cover = str(config.get("default_cover", ""))
-        covers: dict[str, dict[str, str]] = {}
-        if show:
-            for post in posts:
-                slug = str(post.get("slug", ""))
-                raw_meta = post.get("meta")
-                meta = raw_meta if isinstance(raw_meta, dict) else {}
-                url = str(meta.get("cover", "")) or default_cover
-                if url:
-                    alt = str(meta.get("cover_alt", "")) or str(post.get("title", ""))
-                    covers[slug] = {"url": url, "alt": alt}
-        return {"enabled": show, "aspect_class": aspect_class, "covers": covers}
+    def template_slots(self, page: PageKind) -> dict[str, str]:
+        if page == "list" and self.list_card_template:
+            return {"list_card": self.list_card_template}
+        if page == "post" and self.post_header_template:
+            return {"post_header": self.post_header_template}
+        return {}
 
-    def render_post_context(
+    def render_page_context(
         self,
         *,
+        page: PageKind,
         project: Project,
-        blog: dict[str, Any],
-        post: dict[str, Any],
+        content: dict[str, Any],
         config: dict[str, Any],
+        posts: list[dict[str, Any]] | None = None,
+        post: dict[str, Any] | None = None,
+        is_admin: bool = False,
     ) -> dict[str, Any]:
         aspect_class = ASPECT_RATIOS.get(str(config.get("aspect_ratio", "16/9")), "ratio-16-9")
-        show = bool(config.get("show_in_post", True))
-        raw_meta = post.get("meta")
-        meta = raw_meta if isinstance(raw_meta, dict) else {}
-        url = (str(meta.get("cover", "")) or str(config.get("default_cover", ""))) if show else ""
-        alt = str(meta.get("cover_alt", "")) or str(post.get("title", ""))
-        return {"enabled": show, "url": url, "alt": alt, "aspect_class": aspect_class}
+        if page == "list":
+            resolved_posts = posts if posts is not None else content.get("posts", [])
+            post_list = resolved_posts if isinstance(resolved_posts, list) else []
+            show = bool(config.get("show_in_list", True))
+            default_cover = str(config.get("default_cover", ""))
+            covers: dict[str, dict[str, str]] = {}
+            if show:
+                for item in post_list:
+                    slug = str(item.get("slug", ""))
+                    raw_meta = item.get("meta")
+                    meta = raw_meta if isinstance(raw_meta, dict) else {}
+                    url = str(meta.get("cover", "")) or default_cover
+                    if url:
+                        alt = str(meta.get("cover_alt", "")) or str(item.get("title", ""))
+                        covers[slug] = {"url": url, "alt": alt}
+            return {"enabled": show, "aspect_class": aspect_class, "covers": covers}
+        if page == "post":
+            current = post or {}
+            show = bool(config.get("show_in_post", True))
+            raw_meta = current.get("meta")
+            meta = raw_meta if isinstance(raw_meta, dict) else {}
+            url = (str(meta.get("cover", "")) or str(config.get("default_cover", ""))) if show else ""
+            alt = str(meta.get("cover_alt", "")) or str(current.get("title", ""))
+            return {"enabled": show, "url": url, "alt": alt, "aspect_class": aspect_class}
+        return {}
 
     def render_editor_context(
         self,

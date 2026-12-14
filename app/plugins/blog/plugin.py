@@ -143,8 +143,12 @@ class BlogApp:
     content_editable: bool = True
     admin_template: str | None = "blog_admin.html"
     capabilities: frozenset[Capability] = BLOG_CAPABILITIES
+    pages: tuple[str, ...] = ("list", "post")
+    media_namespace: str = "blog"
+    content_label: str = "博客内容"
+    assistant_defaults: dict[str, Any] | None = None
 
-    def default_content(self) -> dict:
+    def default_content(self) -> dict[str, Any]:
         return default_content()
 
     def validate_content(
@@ -152,8 +156,57 @@ class BlogApp:
         raw: str,
         project_slug: str | None = None,
         config: Any = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         return validate_content(raw, strict=True, project_slug=project_slug, config=config)
+
+    def parse_content(
+        self,
+        raw: str | dict[str, Any],
+        *,
+        strict: bool = False,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            data = dict(raw)
+            if strict and "posts" not in data:
+                data["posts"] = []
+            return normalize(data, strict=strict, project_slug=project_slug, config=config)
+        return validate_content(raw, strict=strict, project_slug=project_slug, config=config)
+
+    def prepare_content_patch(
+        self,
+        existing: dict[str, Any],
+        incoming: dict[str, Any],
+        *,
+        merge: bool = True,
+    ) -> dict[str, Any]:
+        if merge:
+            candidate = dict(existing)
+            candidate.update(incoming)
+            return candidate
+        return dict(incoming)
+
+    def sync_project_meta(
+        self,
+        raw: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any] | None:
+        if title is None and description is None:
+            return None
+        blog = validate_content(raw, strict=False, project_slug=project_slug, config=config)
+        if title is not None:
+            blog["title"] = title
+        if description is not None:
+            blog["description"] = description
+        return blog
+
+    def normalize_item_slug(self, value: object) -> str:
+        return _slug(value)
 
     def surface(self, request: Request, project: Project, db: Session, *, sub: str = "") -> StaticSurface:
         config = request.app.state.config

@@ -245,6 +245,10 @@ class BottleApp:
     content_editable: bool = True
     admin_template: str | None = "bottle_admin.html"
     capabilities: frozenset[Capability] = BOTTLE_CAPABILITIES
+    pages: tuple[str, ...] = ("bottle",)
+    media_namespace: str = "ext"
+    content_label: str = "漂流瓶配置"
+    assistant_defaults: dict[str, Any] | None = None
 
     def default_content(self) -> dict[str, Any]:
         return default_content()
@@ -256,6 +260,41 @@ class BottleApp:
         config: Any = None,
     ) -> dict[str, Any]:
         return validate_content(raw, strict=True, project_slug=project_slug, config=config)
+
+    def parse_content(
+        self,
+        raw: str | dict[str, Any],
+        *,
+        strict: bool = False,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any]:
+        raw_str = json.dumps(raw, ensure_ascii=False) if isinstance(raw, dict) else raw
+        return validate_content(raw_str, strict=strict, project_slug=project_slug, config=config)
+
+    def prepare_content_patch(
+        self,
+        existing: dict[str, Any],
+        incoming: dict[str, Any],
+        *,
+        merge: bool = True,
+    ) -> dict[str, Any]:
+        if merge:
+            candidate = dict(existing)
+            candidate.update(incoming)
+            return candidate
+        return dict(incoming)
+
+    def sync_project_meta(
+        self,
+        raw: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any] | None:
+        return None
 
     def route(self, request: Request, project: Project, path: str, db: Session):
         if path.strip("/") == "admin":

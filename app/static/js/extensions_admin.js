@@ -56,7 +56,8 @@
   var TARGET_LABEL_MAP = {
     blog: { key: "ext.target_blog", fallback: "博客" },
     space: { key: "ext.target_space", fallback: "空间" },
-    resume: { key: "ext.target_resume", fallback: "简历" }
+    resume: { key: "ext.target_resume", fallback: "简历" },
+    bottle: { key: "ext.target_bottle", fallback: "漂流瓶" }
   };
 
   function applySwitchSemantics(input) {

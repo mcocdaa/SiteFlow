@@ -1,6 +1,6 @@
 import math
 import re
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Protocol
 from urllib.parse import urlparse
@@ -12,12 +12,11 @@ from app.plugins.base import InvalidContent
 from app.surface import Capability
 from app.templating import templates
 
-TargetType = Literal["blog", "space", "resume"]
-PageKind = Literal["list", "post", "space", "resume", "bottle"]
+TargetType = str
+PageKind = str
 SlotKind = Literal["start", "main_start", "end"]
 StructuredSlotKind = Literal["header", "aside", "overlay", "footer", "title_deco", "icons"]
 
-EXTENSIBLE_TARGETS: tuple[TargetType, ...] = ("blog", "space", "resume")
 STRUCTURED_SLOTS: tuple[StructuredSlotKind, ...] = (
     "header",
     "aside",
@@ -26,50 +25,48 @@ STRUCTURED_SLOTS: tuple[StructuredSlotKind, ...] = (
     "title_deco",
     "icons",
 )
-TARGET_CAPABILITIES: dict[TargetType, frozenset[Capability]] = {
-    "blog": frozenset({"has_content", "has_posts", "has_items", "supports_layout"}),
-    "space": frozenset({"has_children", "has_items", "supports_layout"}),
-    "resume": frozenset({"has_content", "is_personal_profile", "has_items"}),
-}
 OFFICIAL_PACK_ID = "official"
 OFFICIAL_PACK_NAME = "SiteFlow 官方插件包"
 
 
+def extensible_targets() -> tuple[str, ...]:
+    from app.plugins import registry as plugins_registry
+
+    return plugins_registry.extensible_types()
+
+
 def capabilities_for_target(target: TargetType) -> frozenset[Capability]:
-    return TARGET_CAPABILITIES.get(target, frozenset())
+    from app.plugins import registry as plugins_registry
+
+    return plugins_registry.capabilities_for(target) or frozenset()
 
 
 def infer_capabilities_from_targets(
     targets: Collection[TargetType],
 ) -> tuple[frozenset[Capability], frozenset[Capability]]:
-    target_set = frozenset(t for t in targets if t in TARGET_CAPABILITIES)
-    if not target_set or target_set == frozenset(EXTENSIBLE_TARGETS):
-        return frozenset(), frozenset()
-    if target_set == frozenset({"blog"}):
-        return frozenset({"has_posts"}), frozenset()
-    if target_set == frozenset({"space"}):
-        return frozenset({"has_children"}), frozenset()
-    if target_set == frozenset({"resume"}):
-        return frozenset({"is_personal_profile"}), frozenset()
-    if target_set == frozenset({"blog", "space"}):
-        return frozenset({"supports_layout"}), frozenset()
-    if target_set == frozenset({"blog", "resume"}):
-        return frozenset({"has_content"}), frozenset()
-    if target_set == frozenset({"space", "resume"}):
-        return frozenset(), frozenset({"has_posts"})
-    return frozenset(), frozenset()
+    from app.plugins import registry as plugins_registry
+
+    return plugins_registry.infer_capabilities_for_targets(targets)
+
+
+def allowed_media_namespaces() -> frozenset[str]:
+    from app.plugins import registry as plugins_registry
+
+    return plugins_registry.media_namespaces()
 
 
 PACK_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
 EXT_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 QUALIFIED_EXT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}\.[a-z][a-z0-9_]{1,31}$")
 LAYOUT_MODE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
-BLOG_MEDIA_RE = re.compile(r"^/media/blog/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63}\.webp)$")
 PROJECT_MEDIA_RE = re.compile(
-    r"^/media/(blog|ext)/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63}\.webp)$"
+    r"^/media/([a-z][a-z0-9_-]{0,15})/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63}\.webp)$"
 )
 PROJECT_MEDIA_SVG_RE = re.compile(
-    r"^/media/(blog|ext)/([a-z0-9][a-z0-9_-]{0,63})/(avatar-[0-9a-f]{16}\.svg)$"
+    r"^/media/([a-z][a-z0-9_-]{0,15})/([a-z0-9][a-z0-9_-]{0,63})/(avatar-[0-9a-f]{16}\.svg)$"
+)
+PROJECT_MEDIA_BODY_RE = re.compile(
+    r"/media/([a-z][a-z0-9_-]{0,15})/([a-z0-9][a-z0-9_-]{0,63})/([a-z0-9][a-z0-9_-]{0,63}\.webp)"
 )
 _UNSAFE_URL_RE = re.compile(r"[\x00-\x20\x7f\"'<>\\`]")
 MAX_IMAGE_URL = 500
@@ -77,7 +74,7 @@ MAX_LINK_URL = 500
 MAX_THEME_TOKEN_LEN = 160
 MAX_ICON_URL_LEN = 300
 
-_COLOR_THEME_TOKENS = frozenset(
+COLOR_THEME_TOKENS = frozenset(
     {
         "--accent",
         "--accent-soft",
@@ -92,11 +89,15 @@ _COLOR_THEME_TOKENS = frozenset(
         "--border-hover",
     }
 )
-_LENGTH_THEME_TOKENS = frozenset({"--radius-card", "--radius-btn"})
-_FONT_THEME_TOKENS = frozenset({"--font-family"})
-_SHADOW_THEME_TOKENS = frozenset({"--shadow-hover"})
+LENGTH_THEME_TOKENS = frozenset({"--radius-card", "--radius-btn"})
+FONT_THEME_TOKENS = frozenset({"--font-family"})
+SHADOW_THEME_TOKENS = frozenset({"--shadow-hover"})
+_COLOR_THEME_TOKENS = COLOR_THEME_TOKENS
+_LENGTH_THEME_TOKENS = LENGTH_THEME_TOKENS
+_FONT_THEME_TOKENS = FONT_THEME_TOKENS
+_SHADOW_THEME_TOKENS = SHADOW_THEME_TOKENS
 ALLOWED_THEME_TOKENS: frozenset[str] = (
-    _COLOR_THEME_TOKENS | _LENGTH_THEME_TOKENS | _FONT_THEME_TOKENS | _SHADOW_THEME_TOKENS
+    COLOR_THEME_TOKENS | LENGTH_THEME_TOKENS | FONT_THEME_TOKENS | SHADOW_THEME_TOKENS
 )
 ALLOWED_OVERRIDE_ICONS: frozenset[str] = frozenset(
     {
@@ -150,6 +151,20 @@ _SAFE_ICON_PLUGIN_RE = re.compile(
 )
 _SAFE_ICON_STATIC_RE = re.compile(r"^/static/[A-Za-z0-9_/-]+\.svg$")
 _SAFE_ICON_QUERY_RE = re.compile(r"^v=[0-9a-fA-F]{6,16}$")
+
+
+def is_project_media_url(value: object, *, allow_svg: bool = True) -> bool:
+    if not isinstance(value, str):
+        return False
+    namespaces = allowed_media_namespaces()
+    match = PROJECT_MEDIA_RE.match(value)
+    if match and match.group(1) in namespaces:
+        return True
+    if allow_svg:
+        svg_match = PROJECT_MEDIA_SVG_RE.match(value)
+        if svg_match and svg_match.group(1) in namespaces:
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -379,12 +394,21 @@ def sanitize_image_url(
             raise InvalidContent("图片链接格式不合法，仅支持 http(s):// 或已上传的站内图片")
         return default
     if text.startswith("/"):
+        namespaces = allowed_media_namespaces()
         match = PROJECT_MEDIA_RE.match(text)
-        if match and (project_slug is None or match.group(2) == project_slug):
+        if (
+            match
+            and match.group(1) in namespaces
+            and (project_slug is None or match.group(2) == project_slug)
+        ):
             return text
         if allow_svg_media:
             svg_match = PROJECT_MEDIA_SVG_RE.match(text)
-            if svg_match and (project_slug is None or svg_match.group(2) == project_slug):
+            if (
+                svg_match
+                and svg_match.group(1) in namespaces
+                and (project_slug is None or svg_match.group(2) == project_slug)
+            ):
                 return text
         if strict:
             raise InvalidContent("图片链接格式不合法，仅支持 http(s):// 或已上传的站内图片")
@@ -622,10 +646,6 @@ class Extension(Protocol):
     @property
     def static_js(self) -> tuple[str, ...]: ...
     @property
-    def list_card_template(self) -> str | None: ...
-    @property
-    def post_header_template(self) -> str | None: ...
-    @property
     def body_start_template(self) -> str | None: ...
     @property
     def main_start_template(self) -> str | None: ...
@@ -671,39 +691,7 @@ class Extension(Protocol):
 
     def local_media_urls(self, config: dict[str, Any]) -> list[str]: ...
 
-    def render_list_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        posts: list[dict[str, Any]],
-        config: dict[str, Any],
-    ) -> dict[str, Any]: ...
-
-    def render_post_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        post: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]: ...
-
-    def render_space_context(
-        self,
-        *,
-        project: Project,
-        content: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]: ...
-
-    def render_resume_context(
-        self,
-        *,
-        project: Project,
-        content: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]: ...
+    def template_slots(self, page: PageKind) -> Mapping[str, str]: ...
 
     def render_page_context(
         self,
@@ -777,7 +765,7 @@ class Extension(Protocol):
 
 class BaseExtension:
     id: str = ""
-    targets: tuple[TargetType, ...] = ("blog",)
+    targets: tuple[TargetType, ...] = ()
     requires: frozenset[Capability] = frozenset()
     excludes: frozenset[Capability] = frozenset()
     pack_id: str = OFFICIAL_PACK_ID
@@ -793,8 +781,6 @@ class BaseExtension:
     media_kinds: tuple[str, ...] = ()
     static_css: tuple[str, ...] = ()
     static_js: tuple[str, ...] = ()
-    list_card_template: str | None = None
-    post_header_template: str | None = None
     body_start_template: str | None = None
     main_start_template: str | None = None
     body_end_template: str | None = None
@@ -886,42 +872,7 @@ class BaseExtension:
     def local_media_urls(self, config: dict[str, Any]) -> list[str]:
         return []
 
-    def render_list_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        posts: list[dict[str, Any]],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return {}
-
-    def render_post_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        post: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return {}
-
-    def render_space_context(
-        self,
-        *,
-        project: Project,
-        content: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return {}
-
-    def render_resume_context(
-        self,
-        *,
-        project: Project,
-        content: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
+    def template_slots(self, page: PageKind) -> Mapping[str, str]:
         return {}
 
     def render_page_context(
@@ -935,25 +886,6 @@ class BaseExtension:
         post: dict[str, Any] | None = None,
         is_admin: bool = False,
     ) -> dict[str, Any]:
-        if page == "list":
-            resolved_posts = posts if posts is not None else content.get("posts", [])
-            return self.render_list_context(
-                project=project,
-                blog=content,
-                posts=resolved_posts if isinstance(resolved_posts, list) else [],
-                config=config,
-            )
-        if page == "post":
-            return self.render_post_context(
-                project=project,
-                blog=content,
-                post=post or {},
-                config=config,
-            )
-        if page == "space":
-            return self.render_space_context(project=project, content=content, config=config)
-        if page == "resume":
-            return self.render_resume_context(project=project, content=content, config=config)
         return {}
 
     def render_editor_context(

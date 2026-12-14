@@ -134,13 +134,19 @@ class SpaceBannerExtension(BaseExtension):
             "dismissible": sanitize_bool(raw.get("dismissible"), True, strict=strict),
         }
 
-    def render_space_context(
+    def render_page_context(
         self,
         *,
+        page: PageKind,
         project: Project,
         content: dict[str, Any],
         config: dict[str, Any],
+        posts: list[dict[str, Any]] | None = None,
+        post: dict[str, Any] | None = None,
+        is_admin: bool = False,
     ) -> dict[str, Any]:
+        if page != "space":
+            return {}
         title = str(config.get("title", ""))
         message = str(config.get("message", ""))
         tone = str(config.get("tone", "accent"))

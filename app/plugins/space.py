@@ -88,6 +88,10 @@ class SpaceApp:
     content_editable: bool = False
     admin_template: str | None = None
     capabilities: frozenset[Capability] = SPACE_CAPABILITIES
+    pages: tuple[str, ...] = ("space",)
+    media_namespace: str = "ext"
+    content_label: str = "空间配置"
+    assistant_defaults: dict[str, Any] | None = None
 
     def default_content(self) -> dict[str, Any]:
         return default_space_content()
@@ -99,6 +103,40 @@ class SpaceApp:
         config: Any = None,
     ) -> dict[str, Any]:
         return validate_space_content(raw, strict=False, project_slug=project_slug, config=config)
+
+    def parse_content(
+        self,
+        raw: str | dict[str, Any],
+        *,
+        strict: bool = False,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any]:
+        return validate_space_content(raw, strict=strict, project_slug=project_slug, config=config)
+
+    def prepare_content_patch(
+        self,
+        existing: dict[str, Any],
+        incoming: dict[str, Any],
+        *,
+        merge: bool = True,
+    ) -> dict[str, Any]:
+        if merge:
+            candidate = dict(existing)
+            candidate.update(incoming)
+            return candidate
+        return dict(incoming)
+
+    def sync_project_meta(
+        self,
+        raw: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any] | None:
+        return None
 
     def route(self, request: Request, project: Project, path: str, db: Session):
         return None

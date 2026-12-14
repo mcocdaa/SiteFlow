@@ -39,6 +39,24 @@ DEFAULT_AI_VISIBILITY: dict[str, bool] = {
     "skills": True,
 }
 RESUME_CAPABILITIES: frozenset[Capability] = frozenset({"has_content", "is_personal_profile", "has_items"})
+RESUME_ASSISTANT_DEFAULTS: dict[str, Any] = {
+    "greeting": "你好！欢迎查看这份简历，想了解经历、项目或技能可以直接问我～",
+    "tips": [
+        "# 每行一条点击提示语；以 # 开头的行为注释，不会展示给访客",
+        "# 可用变量：{progress} 浏览进度(%)，{heading} 当前板块，{title} 标题，{site} 站点名，{time} 时段问候",
+        "想快速了解候选人的核心项目与技术栈？直接问我就好～",
+        "正在浏览「{heading}」，可以让我帮忙总结亮点哦～",
+        "已浏览 {progress}%，点击右上角支持一键打印或导出 PDF～",
+        "{time}好！有任何关于工作经历或技能匹配的问题都可以问我",
+    ],
+    "system_prompt": (
+        "你是这份在线简历的看板娘助手，请使用友好、专业、简洁且与访客一致的语言，"
+        "基于提供的简历上下文介绍候选人的工作经历、项目成果、教育背景与核心技能。"
+        "请严格以页面提供的信息为准，绝不编造未提及的经历、数据或联系方式；"
+        "若访客询问未提供或已对 AI 隐藏的联系方式、地区等隐私信息，请礼貌说明暂未向 AI 公开，建议通过简历页面公开信息联系。"
+    ),
+    "chat_access": "admin",
+}
 SECTION_TEXT_FIELDS = {
     "work": ("name", "position", "startDate", "endDate", "summary"),
     "education": ("institution", "area", "studyType", "startDate", "endDate"),
@@ -267,6 +285,10 @@ class ResumeApp:
     content_editable: bool = True
     admin_template: str | None = "resume_admin.html"
     capabilities: frozenset[Capability] = RESUME_CAPABILITIES
+    pages: tuple[str, ...] = ("resume",)
+    media_namespace: str = "ext"
+    content_label: str = "简历内容"
+    assistant_defaults: dict[str, Any] | None = RESUME_ASSISTANT_DEFAULTS
 
     def default_content(self) -> dict[str, Any]:
         return default_content()
@@ -278,6 +300,70 @@ class ResumeApp:
         config: Any = None,
     ) -> dict[str, Any]:
         return validate_content(raw, strict=False, project_slug=project_slug, config=config)
+
+    def parse_content(
+        self,
+        raw: str | dict[str, Any],
+        *,
+        strict: bool = False,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            return normalize(raw, strict=strict, project_slug=project_slug, config=config)
+        return validate_content(raw, strict=strict, project_slug=project_slug, config=config)
+
+    def prepare_content_patch(
+        self,
+        existing: dict[str, Any],
+        incoming: dict[str, Any],
+        *,
+        merge: bool = True,
+    ) -> dict[str, Any]:
+        if merge:
+            candidate: dict[str, Any] = dict(existing)
+            for key, value in incoming.items():
+                if key == "basics" and isinstance(value, dict) and isinstance(existing.get("basics"), dict):
+                    existing_basics = existing["basics"]
+                    merged_basics = dict(existing_basics)
+                    merged_basics.update(value)
+                    if isinstance(existing_basics.get("location"), dict) and isinstance(
+                        value.get("location"), dict
+                    ):
+                        merged_loc = dict(existing_basics["location"])
+                        merged_loc.update(value["location"])
+                        merged_basics["location"] = merged_loc
+                    candidate["basics"] = merged_basics
+                elif (
+                    key == "ai_visibility"
+                    and isinstance(value, dict)
+                    and isinstance(existing.get("ai_visibility"), dict)
+                ):
+                    merged_vis = dict(existing["ai_visibility"])
+                    merged_vis.update(value)
+                    candidate["ai_visibility"] = merged_vis
+                else:
+                    candidate[key] = value
+            return candidate
+        candidate = dict(incoming)
+        existing_basics = existing.get("basics")
+        existing_image = existing_basics.get("image") if isinstance(existing_basics, dict) else ""
+        if isinstance(existing_image, str) and existing_image:
+            incoming_basics = candidate.get("basics")
+            if isinstance(incoming_basics, dict) and "image" not in incoming_basics:
+                candidate["basics"] = {**incoming_basics, "image": existing_image}
+        return candidate
+
+    def sync_project_meta(
+        self,
+        raw: str,
+        *,
+        title: str | None = None,
+        description: str | None = None,
+        project_slug: str | None = None,
+        config: Any = None,
+    ) -> dict[str, Any] | None:
+        return None
 
     def route(self, request: Request, project: Project, path: str, db: Session):
         if path.strip("/") == "admin":

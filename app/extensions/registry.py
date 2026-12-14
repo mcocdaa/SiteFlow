@@ -1,4 +1,3 @@
-import re
 from typing import Any
 
 from markupsafe import Markup
@@ -8,11 +7,14 @@ from app.config import Config
 from app.extensions.base import (
     EXT_ID_RE,
     LAYOUT_MODE_RE,
+    PROJECT_MEDIA_BODY_RE,
     STRUCTURED_SLOTS,
     Extension,
     PageKind,
     TargetType,
+    allowed_media_namespaces,
     capabilities_for_target,
+    is_project_media_url,
     sanitize_bool,
     sanitize_icon_overrides,
     sanitize_theme_tokens,
@@ -25,21 +27,14 @@ from app.extensions.inheritance import (
     parse_layer_state,
     resolve_project_extensions,
 )
-from app.extensions.mascot import MascotExtension
-from app.extensions.packs import PackExtension, load_pack_extensions
-from app.extensions.post_background import PostBackgroundExtension
-from app.extensions.post_cover import PostCoverExtension
-from app.extensions.resume_style import ResumeStyleExtension
-from app.extensions.space_background import SpaceBackgroundExtension
-from app.extensions.space_banner import SpaceBannerExtension
-from app.extensions.space_layout import SpaceLayoutExtension
+from app.extensions.pack_extension import PackExtension, load_pack_extensions
 from app.models import Project
 from app.plugins.base import InvalidContent
 from app.surface import Capability
 from app.templating import static_url
 
 _builtins: dict[str, Extension] = {}
-_BODY_BLOG_MEDIA_URL_RE = re.compile(r"/media/blog/[a-z0-9][a-z0-9_-]{0,63}/[a-z0-9][a-z0-9_-]{0,63}\.webp")
+_ITEM_META_CAPABILITIES: frozenset[Capability] = frozenset({"has_posts"})
 
 
 def _matches_scope(
@@ -162,6 +157,7 @@ def normalize_post_meta(
     *,
     strict: bool = False,
     project_slug: str | None = None,
+    capabilities: frozenset[Capability] | None = None,
     config: Config | None = None,
 ) -> dict[str, Any]:
     if raw_meta is None:
@@ -170,8 +166,9 @@ def normalize_post_meta(
         if strict:
             raise InvalidContent("文章扩展元数据格式不正确")
         return {}
+    caps = capabilities if capabilities is not None else _ITEM_META_CAPABILITIES
     merged: dict[str, Any] = {}
-    for ext in all_extensions(target="blog", config=config):
+    for ext in all_extensions(capabilities=caps, config=config):
         normalized = ext.normalize_post_meta(raw_meta, strict=strict, project_slug=project_slug)
         for key, value in normalized.items():
             if value not in ("", None, [], {}):
@@ -220,12 +217,20 @@ def active_extensions_for_project(
     return [(item.extension, item.effective_config) for item in resolved.values() if item.effective_enabled]
 
 
+def _resolved_targets(ext: Extension) -> list[str]:
+    if ext.targets:
+        return list(ext.targets)
+    from app.plugins import registry as plugins_registry
+
+    return list(plugins_registry.matching_types(ext.requires, ext.excludes))
+
+
 def _base_catalog_meta(ext: Extension) -> dict[str, Any]:
     item: dict[str, Any] = {
         "id": ext.id,
         "pack_id": ext.pack_id,
         "pack_name": ext.pack_name,
-        "targets": list(ext.targets),
+        "targets": _resolved_targets(ext),
         "requires": sorted(ext.requires),
         "excludes": sorted(ext.excludes),
         "name": ext.name,
@@ -408,13 +413,13 @@ def build_render_bundle(
     db: Session | None = None,
 ) -> dict[str, Any]:
     resolved_target: TargetType | None = target
-    if capabilities is None and resolved_target is None:
-        if page == "space":
-            resolved_target = "space"
-        elif page == "resume":
-            resolved_target = "resume"
-        else:
-            resolved_target = "blog"
+    resolved_caps: frozenset[Capability] | None = capabilities
+    if resolved_caps is None and resolved_target is None:
+        from app.plugins import registry as plugins_registry
+
+        resolved_caps = plugins_registry.capabilities_for(project.type)
+        if resolved_caps is None:
+            resolved_caps = plugins_registry.capabilities_for_page(page)
 
     css_files: list[str] = []
     js_files: list[str] = []
@@ -426,8 +431,7 @@ def build_render_bundle(
     tokens: dict[str, str] = {}
     icon_overrides: dict[str, str] = {}
     layout = ""
-    list_card_templates: list[tuple[str, str]] = []
-    post_header_templates: list[tuple[str, str]] = []
+    template_slot_map: dict[str, list[tuple[str, str]]] = {}
     contexts: dict[str, dict[str, Any]] = {}
 
     ext_pairs = (
@@ -435,7 +439,7 @@ def build_render_bundle(
             db,
             project,
             target=resolved_target,
-            capabilities=capabilities,
+            capabilities=resolved_caps,
             config=config,
             content=content,
         )
@@ -443,7 +447,7 @@ def build_render_bundle(
         else active_extensions(
             content,
             target=resolved_target,
-            capabilities=capabilities,
+            capabilities=resolved_caps,
             config=config,
         )
     )
@@ -471,10 +475,8 @@ def build_render_bundle(
             post=post,
             is_admin=is_admin,
         )
-        if page == "list" and ext.list_card_template:
-            list_card_templates.append((ext.id, ext.list_card_template))
-        elif page == "post" and ext.post_header_template:
-            post_header_templates.append((ext.id, ext.post_header_template))
+        for slot_key, tpl_path in ext.template_slots(page).items():
+            template_slot_map.setdefault(slot_key, []).append((ext.id, tpl_path))
         contexts[ext.id] = ctx
 
         ext_tokens = sanitize_theme_tokens(ext.theme_tokens(page, cfg), strict=False)
@@ -543,25 +545,32 @@ def build_render_bundle(
         "tokens": tokens,
         "icon_overrides": icon_overrides,
         "layout": layout,
-        "list_card_templates": list_card_templates,
-        "post_header_templates": post_header_templates,
+        "list_card_templates": template_slot_map.get("list_card", []),
+        "post_header_templates": template_slot_map.get("post_header", []),
+        "template_slots": template_slot_map,
         "contexts": contexts,
     }
 
 
 def build_editor_bundle(
-    blog: dict[str, Any],
+    content: dict[str, Any],
     project: Project,
     post: dict[str, Any] | None = None,
     *,
+    capabilities: frozenset[Capability] | None = None,
     config: Config | None = None,
     db: Session | None = None,
 ) -> dict[str, Any]:
+    caps = capabilities
+    if caps is None:
+        from app.plugins import registry as plugins_registry
+
+        caps = plugins_registry.capabilities_for(project.type) or _ITEM_META_CAPABILITIES
     fields: list[dict[str, Any]] = []
     ext_pairs = (
-        active_extensions_for_project(db, project, target="blog", config=config, content=blog)
+        active_extensions_for_project(db, project, capabilities=caps, config=config, content=content)
         if db is not None
-        else active_extensions(blog, target="blog", config=config)
+        else active_extensions(content, capabilities=caps, config=config)
     )
     for ext, cfg in ext_pairs:
         if not ext.editor_fields_template:
@@ -585,19 +594,22 @@ def referenced_media_urls(
     config: Config | None = None,
 ) -> set[str]:
     urls: set[str] = set()
+    namespaces = allowed_media_namespaces()
     posts = content.get("posts")
     if isinstance(posts, list):
-        for post in posts:
-            if not isinstance(post, dict):
+        for item in posts:
+            if not isinstance(item, dict):
                 continue
-            meta = post.get("meta")
+            meta = item.get("meta")
             if isinstance(meta, dict):
                 for value in meta.values():
-                    if isinstance(value, str) and value.startswith(("/media/blog/", "/media/ext/")):
-                        urls.add(value)
-            body = post.get("body")
-            if isinstance(body, str) and "/media/blog/" in body:
-                urls.update(_BODY_BLOG_MEDIA_URL_RE.findall(body))
+                    if is_project_media_url(value):
+                        urls.add(str(value))
+            body = item.get("body")
+            if isinstance(body, str) and "/media/" in body:
+                for match in PROJECT_MEDIA_BODY_RE.finditer(body):
+                    if match.group(1) in namespaces:
+                        urls.add(match.group(0))
     raw_ext = content.get("extensions")
     if isinstance(raw_ext, dict):
         for ext in all_extensions(target=target, capabilities=capabilities, config=config):
@@ -607,7 +619,7 @@ def referenced_media_urls(
                 if parsed.mode != "inherit":
                     cfg = ext.normalize_config(parsed.config)
                     for url in ext.local_media_urls(cfg):
-                        if url.startswith(("/media/blog/", "/media/ext/")):
+                        if is_project_media_url(url):
                             urls.add(url)
     return urls
 
@@ -688,10 +700,6 @@ def merge_content_extension_secrets(
     return out
 
 
-register(PostCoverExtension())
-register(PostBackgroundExtension())
-register(MascotExtension())
-register(SpaceBannerExtension())
-register(SpaceBackgroundExtension())
-register(SpaceLayoutExtension())
-register(ResumeStyleExtension())
+from app.extensions.builtins import register_builtins as _register_builtins
+
+_register_builtins(register)
