@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
 cd "$PROJECT_ROOT"
-uv lock --check
+uv lock --check --default-index https://pypi.org/simple
 uv run --frozen --extra dev python scripts/check_repo.py
 uv run --frozen --extra dev pytest -q
 uv run --frozen --extra dev ruff check .

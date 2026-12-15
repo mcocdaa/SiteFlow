@@ -1,6 +1,8 @@
 import io
 import json
 import stat
+import subprocess
+import sys
 import zipfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -9,7 +11,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.extensions import pack_schema as pack_schema_mod
 from app.extensions import packs as packs_mod
+from app.extensions import registry as ext_registry
 from app.main import app
 from tests.test_apps import create_app
 from tests.test_flow import auth_headers, login
@@ -285,6 +289,7 @@ def _minimal_pack_zip(
     plugin_id: str = "sample_badge",
     extra_assets: dict[str, bytes] | None = None,
     plugin_override: dict[str, Any] | None = None,
+    plugin_remove: tuple[str, ...] = (),
 ) -> bytes:
     pack_manifest = {
         "schema_version": 1,
@@ -309,6 +314,8 @@ def _minimal_pack_zip(
             {"key": "label", "kind": "text", "label_default": "标签", "default": "Demo"},
         ],
     }
+    for key in plugin_remove:
+        plugin_manifest.pop(key, None)
     if plugin_override:
         plugin_manifest.update(plugin_override)
     buf = io.BytesIO()
@@ -783,6 +790,253 @@ def test_plugin_pack_negative_security_zips_and_svg_sanitization() -> None:
         )
 
 
+def test_plugin_pack_uninstall_cleans_bottle_projects() -> None:
+    bottle_pack_zip = _minimal_pack_zip(
+        pack_id="bottle-pack",
+        plugin_id="bottle_ribbon",
+        plugin_override={"targets": ["bottle"], "pages": ["bottle"]},
+    )
+    with TestClient(app) as client:
+        csrf = login(client)
+        uploaded = client.post(
+            "/api/admin/plugin-packs/upload",
+            files={"file": ("bottle-pack.zip", bottle_pack_zip, "application/zip")},
+            headers=auth_headers(csrf),
+        )
+        assert uploaded.status_code == 200
+        plugin_full_id = "bottle-pack.bottle_ribbon"
+
+        bottle_resp = create_app(client, csrf, "bottle", "漂流瓶测试")
+        assert bottle_resp.status_code == 200, bottle_resp.text
+        bottle = bottle_resp.json()["project"]
+        bottle_id = bottle["id"]
+        bottle_slug = bottle["slug"]
+        installed = client.post(
+            f"/api/admin/projects/{bottle_id}/extensions/{plugin_full_id}/install",
+            headers=auth_headers(csrf),
+        )
+        assert installed.status_code == 200
+        enabled = client.put(
+            f"/api/admin/projects/{bottle_id}/extensions/{plugin_full_id}",
+            json={"enabled": True, "config": {"label": "Sea Note"}},
+            headers=auth_headers(csrf),
+        )
+        assert enabled.status_code == 200
+
+        rendered_before = client.get(f"/projects/{bottle_slug}")
+        assert rendered_before.status_code == 200
+        assert f'data-sf-pack-plugin="{plugin_full_id}"' in rendered_before.text
+
+        deleted = client.delete(
+            "/api/admin/plugin-packs/bottle-pack",
+            headers=auth_headers(csrf),
+        )
+        assert deleted.status_code == 200
+        assert deleted.json()["removed"]["cleaned_projects"] == 1
+
+        detail_after = client.get(f"/api/admin/projects/{bottle_id}", headers=auth_headers(csrf)).json()[
+            "project"
+        ]
+        content_after = json.loads(detail_after["content"])
+        assert plugin_full_id not in (content_after.get("extensions") or {})
+        rendered_after = client.get(f"/projects/{bottle_slug}")
+        assert rendered_after.status_code == 200
+        assert f'data-sf-pack-plugin="{plugin_full_id}"' not in rendered_after.text
+
+
+def test_plugin_pack_requires_excludes_and_bottle_targeting() -> None:
+    posts_only_zip = _minimal_pack_zip(
+        pack_id="cap-posts-pack",
+        plugin_id="posts_only",
+        plugin_remove=("targets", "pages"),
+        plugin_override={"requires": ["has_posts"]},
+    )
+    non_profile_zip = _minimal_pack_zip(
+        pack_id="cap-exclude-pack",
+        plugin_id="items_not_profile_or_space",
+        plugin_remove=("targets", "pages"),
+        plugin_override={"requires": ["has_items"], "excludes": ["is_personal_profile", "has_children"]},
+    )
+    bad_cap_zip = _minimal_pack_zip(
+        pack_id="bad-cap-pack",
+        plugin_id="bad_cap",
+        plugin_remove=("targets", "pages"),
+        plugin_override={"requires": ["nonexistent_cap"]},
+    )
+    overlap_cap_zip = _minimal_pack_zip(
+        pack_id="overlap-cap-pack",
+        plugin_id="overlap_cap",
+        plugin_remove=("targets", "pages"),
+        plugin_override={"requires": ["has_content"], "excludes": ["has_content"]},
+    )
+
+    with TestClient(app) as client:
+        csrf = login(client)
+        assert (
+            client.post(
+                "/api/admin/plugin-packs/upload",
+                files={"file": ("bad-cap.zip", bad_cap_zip, "application/zip")},
+                headers=auth_headers(csrf),
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(
+                "/api/admin/plugin-packs/upload",
+                files={"file": ("overlap-cap.zip", overlap_cap_zip, "application/zip")},
+                headers=auth_headers(csrf),
+            ).status_code
+            == 422
+        )
+
+        r1 = client.post(
+            "/api/admin/plugin-packs/upload",
+            files={"file": ("cap-posts.zip", posts_only_zip, "application/zip")},
+            headers=auth_headers(csrf),
+        )
+        assert r1.status_code == 200
+        p1 = r1.json()["pack"]["plugins"][0]
+        assert p1["targets"] == ["blog"]
+        assert p1["requires"] == ["has_posts"]
+        assert p1.get("excludes", []) == []
+
+        r2 = client.post(
+            "/api/admin/plugin-packs/upload",
+            files={"file": ("cap-exclude.zip", non_profile_zip, "application/zip")},
+            headers=auth_headers(csrf),
+        )
+        assert r2.status_code == 200
+        p2 = r2.json()["pack"]["plugins"][0]
+        assert set(p2["targets"]) == {"blog", "bottle"}
+        assert p2["requires"] == ["has_items"]
+        assert p2["excludes"] == ["has_children", "is_personal_profile"]
+
+        packs_mod.invalidate_pack_cache(app.state.config.data)
+        reloaded = ext_registry.get(
+            "cap-exclude-pack.items_not_profile_or_space",
+            config=app.state.config,
+        )
+        assert reloaded is not None
+        assert reloaded.requires == frozenset({"has_items"})
+        assert reloaded.excludes == frozenset({"has_children", "is_personal_profile"})
+        assert set(reloaded.targets) == {"blog", "bottle"}
+
+        blog = create_app(client, csrf, "blog", "能力博客").json()["project"]
+        bottle = create_app(client, csrf, "bottle", "能力漂流瓶").json()["project"]
+        resume = create_app(client, csrf, "resume", "能力简历").json()["project"]
+
+        assert (
+            client.post(
+                f"/api/admin/projects/{blog['id']}/extensions/cap-exclude-pack.items_not_profile_or_space/install",
+                headers=auth_headers(csrf),
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"/api/admin/projects/{bottle['id']}/extensions/cap-exclude-pack.items_not_profile_or_space/install",
+                headers=auth_headers(csrf),
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                f"/api/admin/projects/{resume['id']}/extensions/cap-exclude-pack.items_not_profile_or_space/install",
+                headers=auth_headers(csrf),
+            ).status_code
+            == 400
+        )
+
+
+def test_pack_validator_cli_valid_invalid_and_contract_export(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    contract_proc = subprocess.run(
+        [sys.executable, "-m", "app.extensions.pack_validator", "--export-contract"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    contract = json.loads(contract_proc.stdout)
+    assert contract == pack_schema_mod.export_pack_contract()
+    assert "bottle" in contract["allowlists"]["targets"]
+    assert "bottle" in contract["allowlists"]["pages"]
+    assert "has_posts" in contract["allowlists"]["capabilities"]
+
+    valid_dir = tmp_path / "valid-pack"
+    (valid_dir / "plugins" / "hello" / "assets").mkdir(parents=True)
+    (valid_dir / "siteflow-pack.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "valid-pack",
+                "name": "Valid Pack",
+                "version": "1.0.0",
+                "plugins": ["plugins/hello"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (valid_dir / "plugins" / "hello" / "plugin.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "hello",
+                "name": "Hello",
+                "description": "Demo",
+                "version": "1.0.0",
+                "requires": ["has_content"],
+                "excludes": ["is_personal_profile"],
+                "slot": "body_end",
+                "assets": {"css": ["assets/style.css"], "js": ["assets/main.js"]},
+                "mount": {"tag": "div", "class": "sf-hello", "aria_label": "Hello"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (valid_dir / "plugins" / "hello" / "assets" / "style.css").write_text(".sf-hello{}", encoding="utf-8")
+    (valid_dir / "plugins" / "hello" / "assets" / "main.js").write_text("console.log(1);", encoding="utf-8")
+
+    ok_proc = subprocess.run(
+        [sys.executable, "-m", "app.extensions.pack_validator", str(valid_dir), "--json", "--no-js"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ok_proc.returncode == 0, ok_proc.stderr
+    summary = json.loads(ok_proc.stdout)
+    assert summary["pack_id"] == "valid-pack"
+    assert summary["plugins"] == 1
+    assert summary["zip_bytes"] > 0
+
+    (valid_dir / "plugins" / "hello" / "plugin.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "hello",
+                "name": "Hello",
+                "description": "Demo",
+                "version": "1.0.0",
+                "requires": ["has_content"],
+                "excludes": ["has_content"],
+                "slot": "body_end",
+                "assets": {"css": ["assets/style.css"]},
+                "mount": {"tag": "div", "class": "sf-hello"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    bad_proc = subprocess.run(
+        [sys.executable, "-m", "app.extensions.pack_validator", str(valid_dir), "--no-js"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_proc.returncode == 1
+
+
 @pytest.mark.skipif(
     not SIBLING_PLUGINS_REPO.is_dir(),
     reason="sibling siteflow-plugins repository not present",
@@ -800,3 +1054,6 @@ def test_sibling_siteflow_plugins_repo_upload_when_present() -> None:
         pack = uploaded.json()["pack"]
         assert pack["id"] == "siteflow-plugins"
         assert pack["plugin_count"] >= 4
+    contract_file = SIBLING_PLUGINS_REPO / "schema" / "pack-contract.json"
+    if contract_file.is_file():
+        assert json.loads(contract_file.read_text(encoding="utf-8")) == pack_schema_mod.export_pack_contract()

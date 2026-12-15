@@ -4,7 +4,7 @@
 {% set target_type = 'site' if scope == 'site' else project.type %}
 {% set panel_id = ext_section_id | default('project-extensions') %}
 {% set packs_list = ext_packs | default([]) %}
-{% set target_labels = {'blog': ('ext.target_blog', '博客'), 'space': ('ext.target_space', '空间'), 'resume': ('ext.target_resume', '简历')} %}
+{% set target_labels = {'blog': ('ext.target_blog', '博客'), 'space': ('ext.target_space', '空间'), 'resume': ('ext.target_resume', '简历'), 'bottle': ('ext.target_bottle', '漂流瓶')} %}
 <section class="plugin-block ext-panel{{ ' is-site-scope' if scope == 'site' else '' }}" id="{{ panel_id }}" data-ext-panel data-ext-scope="{{ scope }}"{% if scope != 'site' %} data-project-id="{{ project.id }}"{% endif %} data-ext-target="{{ target_type }}">
   <div class="ext-panel-head">
     <div class="ext-panel-title-wrap">

@@ -139,7 +139,7 @@ curl -X PUT http://127.0.0.1:8000/api/v1/blogs/my-blog/posts/release-notes \
 | [docs/index.md](docs/index.md) | 完整文档总索引 |
 | [docs/API_V1.md](docs/API_V1.md) | Agent-Ready `/api/v1/*` 接入指南、权限说明与 `curl` 实战 |
 | [docs/PLUGIN_DESIGN.md](docs/PLUGIN_DESIGN.md) | 已落地的 `PageSurface` 插件契约、分层继承与访客提交架构 |
-| [DESIGN.md](DESIGN.md) · [DESIGN-v2.md](DESIGN-v2.md) | v1/v2 产品架构与安全边界设计 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 当前产品架构、SQLite WAL 数据模型、扩展边界与安全防线 |
 | [docs/deployment.md](docs/deployment.md) · [deploy/README.md](deploy/README.md) | Docker 部署、反向代理、HTTPS 与免源码服务器一键部署 |
 | [docs/operations.md](docs/operations.md) | 数据备份、升级与排障手册 |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更日志（Keep a Changelog） |

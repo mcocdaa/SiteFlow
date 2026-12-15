@@ -139,7 +139,7 @@ See [docs/API_V1.md](docs/API_V1.md) for the complete endpoint reference, scope 
 | [docs/index.md](docs/index.md) | Documentation directory & entry hub |
 | [docs/API_V1.md](docs/API_V1.md) | Agent-Ready `/api/v1/*` API guide, scope matrix & `curl` examples |
 | [docs/PLUGIN_DESIGN.md](docs/PLUGIN_DESIGN.md) | Implemented `PageSurface` contract, layered inheritance & submission architecture |
-| [DESIGN.md](DESIGN.md) · [DESIGN-v2.md](DESIGN-v2.md) | v1/v2 product architecture & security boundaries |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Product architecture, SQLite WAL schema, extension boundaries & security guardrails |
 | [docs/deployment.md](docs/deployment.md) · [deploy/README.md](deploy/README.md) | Docker deployment, reverse proxy, HTTPS & zero-source server bootstrap |
 | [docs/operations.md](docs/operations.md) | Backup, upgrade & troubleshooting runbook |
 | [CHANGELOG.md](CHANGELOG.md) | Release history (Keep a Changelog) |

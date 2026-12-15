@@ -192,25 +192,20 @@ class PostBackgroundExtension(BaseExtension):
             "surface_card": bool(config.get("surface_card", True)),
         }
 
-    def render_list_context(
+    def render_page_context(
         self,
         *,
+        page: PageKind,
         project: Project,
-        blog: dict[str, Any],
-        posts: list[dict[str, Any]],
+        content: dict[str, Any],
         config: dict[str, Any],
+        posts: list[dict[str, Any]] | None = None,
+        post: dict[str, Any] | None = None,
+        is_admin: bool = False,
     ) -> dict[str, Any]:
-        return self._build_context("list", config)
-
-    def render_post_context(
-        self,
-        *,
-        project: Project,
-        blog: dict[str, Any],
-        post: dict[str, Any],
-        config: dict[str, Any],
-    ) -> dict[str, Any]:
-        return self._build_context("post", config)
+        if page not in ("list", "post"):
+            return {}
+        return self._build_context(page, config)
 
     def inject_body_html(
         self,

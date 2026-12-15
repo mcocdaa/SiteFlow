@@ -118,13 +118,19 @@ class SpaceLayoutExtension(BaseExtension):
             classes.append("has-desk-controls")
         return classes
 
-    def render_space_context(
+    def render_page_context(
         self,
         *,
+        page: PageKind,
         project: Project,
         content: dict[str, Any],
         config: dict[str, Any],
+        posts: list[dict[str, Any]] | None = None,
+        post: dict[str, Any] | None = None,
+        is_admin: bool = False,
     ) -> dict[str, Any]:
+        if page != "space":
+            return {}
         mode = sanitize_choice(config.get("mode"), LAYOUT_MODES, "grid")
         tilt = sanitize_choice(config.get("card_tilt"), CARD_TILTS, "medium")
         show_controls = bool(config.get("show_desk_controls", True))

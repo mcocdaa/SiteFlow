@@ -1,0 +1,6 @@
+{
+  "id": "dafeiyu",
+  "label_key": "blog.ext.mascot.char_dafeiyu",
+  "label_default": "DeepSeek 大肥鱼",
+  "poses": ["idle", "thinking", "speaking", "tap"]
+}

@@ -973,26 +973,13 @@ def patch_project(
     if payload.content is not None:
         if plugin is None or not plugin.content_editable:
             return api_error("该类型不支持内容编辑")
-        if project.type in ("blog", "resume", "bottle"):
-            try:
-                parsed_incoming = json.loads(payload.content or "{}")
-            except json.JSONDecodeError:
-                if project.type == "blog":
-                    msg = "博客内容不是合法 JSON"
-                elif project.type == "resume":
-                    msg = "简历内容不是合法 JSON"
-                else:
-                    msg = "漂流瓶配置不是合法 JSON"
-                return api_error(msg, 422)
-            if not isinstance(parsed_incoming, dict):
-                if project.type == "blog":
-                    msg = "博客内容必须是 JSON 对象"
-                elif project.type == "resume":
-                    msg = "简历内容必须是 JSON 对象"
-                else:
-                    msg = "漂流瓶配置必须是 JSON 对象"
-                return api_error(msg, 422)
-            incoming_content = parsed_incoming
+        try:
+            parsed_incoming = json.loads(payload.content or "{}")
+        except json.JSONDecodeError:
+            return api_error(f"{plugin.content_label}不是合法 JSON", 422)
+        if not isinstance(parsed_incoming, dict):
+            return api_error(f"{plugin.content_label}必须是 JSON 对象", 422)
+        incoming_content = parsed_incoming
 
     if payload.theme is not None and project.type != "space":
         return api_error("只有空间支持主题配置")

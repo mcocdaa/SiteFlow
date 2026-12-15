@@ -7,10 +7,8 @@ from sqlalchemy.orm import Session
 from app import store
 from app.config import Config
 from app.extensions.base import (
-    EXTENSIBLE_TARGETS,
     Extension,
     TargetType,
-    capabilities_for_target,
     sanitize_bool,
 )
 from app.models import Project
@@ -303,14 +301,7 @@ def _resolve_single(
 def _project_capabilities(project: Project) -> frozenset[Capability] | None:
     from app.plugins import registry as plugins_registry
 
-    plugin = plugins_registry.get(project.type)
-    if plugin is not None:
-        caps = getattr(plugin, "capabilities", None)
-        if isinstance(caps, frozenset):
-            return caps
-    if project.type in EXTENSIBLE_TARGETS:
-        return capabilities_for_target(cast(TargetType, project.type))
-    return None
+    return plugins_registry.capabilities_for(project.type)
 
 
 def resolve_project_extensions(
