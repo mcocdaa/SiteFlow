@@ -11,6 +11,9 @@
   var activeIndex = 0;
   var items = [];
   var debounceTimer = null;
+  var requestController = null;
+  var requestVersion = 0;
+  var returnFocus = null;
 
   function t(key, fallback) {
     if (window.SiteFlowI18n && window.SiteFlowI18n.t) {
@@ -30,8 +33,8 @@
     return [
       {
         id: "cmd-theme",
-        title: t("palette.cmd_theme_title", "切换外观模式 (浅色 / 暗色)"),
-        description: t("palette.cmd_theme_desc", "在暗夜黑与清爽白外观之间无缝切换"),
+        title: t("palette.cmd_theme_title", "切换深浅色"),
+        description: t("palette.cmd_theme_desc", "在深色与浅色外观之间切换"),
         type: "action",
         action: function () {
           var isDark = document.documentElement.getAttribute("data-theme") === "dark" ||
@@ -45,7 +48,7 @@
       },
       {
         id: "cmd-lang",
-        title: t("palette.cmd_lang_title", "切换界面语言 (中文 / EN)"),
+        title: t("palette.cmd_lang_title", "切换界面语言"),
         description: t("palette.cmd_lang_desc", "在中文与英文界面之间即时切换"),
         type: "action",
         action: function () {
@@ -56,14 +59,14 @@
       },
       {
         id: "cmd-gallery",
-        title: t("palette.cmd_gallery_title", "返回画廊首页"),
-        description: t("palette.cmd_gallery_desc", "浏览聚合展示的所有静态作品与空间"),
+        title: t("palette.cmd_gallery_title", "返回首页"),
+        description: t("palette.cmd_gallery_desc", "浏览聚合展示的所有作品与空间"),
         type: "nav",
         url: "/"
       },
       {
         id: "cmd-admin",
-        title: t("palette.cmd_admin_title", "进入管理控制台"),
+        title: t("palette.cmd_admin_title", "进入管理后台"),
         description: t("palette.cmd_admin_desc", "管理作品与查看访问统计"),
         type: "nav",
         url: "/admin"
@@ -71,7 +74,6 @@
     ];
   }
 
-  // Restore saved theme on load
   try {
     var savedTheme = localStorage.getItem("sf_theme");
     if (savedTheme) {
@@ -79,55 +81,96 @@
     }
   } catch (e) {}
 
-  function openPalette() {
+  function openPalette(trigger) {
     if (window.SiteFlowTooltip && window.SiteFlowTooltip.hide) {
       window.SiteFlowTooltip.hide();
     }
-    overlay.hidden = false;
-    overlay.setAttribute("aria-hidden", "false");
-    document.body.style.overflow = "hidden";
+    returnFocus = trigger || document.activeElement;
+    if (!overlay.open) {
+      overlay.showModal();
+    }
     input.value = "";
     activeIndex = 0;
     fetchResults("");
-    setTimeout(function () {
-      input.focus();
-    }, 50);
+    input.focus();
   }
 
   function closePalette() {
-    overlay.hidden = true;
-    overlay.setAttribute("aria-hidden", "true");
-    document.body.style.overflow = "";
+    if (!overlay.open) return;
+    requestVersion += 1;
+    if (requestController) {
+      requestController.abort();
+      requestController = null;
+    }
+    overlay.close();
+  }
+
+  overlay.addEventListener("close", function () {
     input.value = "";
+    input.removeAttribute("aria-activedescendant");
+    if (returnFocus && document.contains(returnFocus)) {
+      returnFocus.focus();
+    }
+    returnFocus = null;
+  });
+
+  overlay.addEventListener("cancel", function (event) {
+    event.preventDefault();
+    closePalette();
+  });
+
+  function updateActiveOption() {
+    var activeEl = null;
+    resultsBox.querySelectorAll(".palette-item").forEach(function (el) {
+      var selected = Number(el.getAttribute("data-index")) === activeIndex;
+      el.classList.toggle("active", selected);
+      el.setAttribute("aria-selected", selected ? "true" : "false");
+      if (selected) activeEl = el;
+    });
+    if (activeEl) {
+      input.setAttribute("aria-activedescendant", activeEl.id);
+    } else {
+      input.removeAttribute("aria-activedescendant");
+    }
   }
 
   function renderList() {
     resultsBox.innerHTML = "";
     if (items.length === 0) {
-      resultsBox.innerHTML = '<div class="palette-empty">' + escapeHtml(t("palette.empty", "无匹配结果，尝试更换搜索关键词")) + '</div>';
+      resultsBox.innerHTML = '<div class="palette-empty">' + escapeHtml(t("palette.empty", "没有找到相关内容")) + '</div>';
+      input.removeAttribute("aria-activedescendant");
       return;
     }
 
+    var hasCommands = items.some(function (item) { return item.type === "action" || item.type === "nav"; });
+    var hasProjects = items.some(function (item) { return item.type !== "action" && item.type !== "nav"; });
+    var showGroups = hasCommands && hasProjects;
     var currentGroup = "";
+
     items.forEach(function (item, idx) {
-      var groupName = item.group || (item.type === "action" || item.type === "nav" ? t("palette.group_actions", "快捷操作") : t("palette.group_projects", "空间与作品"));
-      if (groupName !== currentGroup) {
-        currentGroup = groupName;
-        var groupEl = document.createElement("div");
-        groupEl.className = "palette-group-title";
-        groupEl.textContent = currentGroup;
-        resultsBox.appendChild(groupEl);
+      if (showGroups) {
+        var groupName = item.type === "action" || item.type === "nav"
+          ? t("palette.group_actions", "命令")
+          : t("palette.group_projects", "作品与空间");
+        if (groupName !== currentGroup) {
+          currentGroup = groupName;
+          var groupEl = document.createElement("div");
+          groupEl.className = "palette-group-title";
+          groupEl.textContent = currentGroup;
+          resultsBox.appendChild(groupEl);
+        }
       }
 
       var el = document.createElement("div");
-      el.className = "palette-item" + (idx === activeIndex ? " active" : "");
+      el.className = "palette-item";
+      el.id = "palette-option-" + idx;
       el.setAttribute("role", "option");
       el.setAttribute("data-index", idx);
 
-      var typeBadge = item.type.toUpperCase();
       var dispTitle = translateText(item.title);
       var dispSpace = item.space ? translateText(item.space) : "";
-      var dispDesc = item.description ? translateText(item.description) : "";
+      var isCommand = item.type === "action" || item.type === "nav";
+      var dispDesc = !isCommand && item.description ? translateText(item.description) : "";
 
       var metaHtml = "";
       if (dispSpace) {
@@ -139,21 +182,24 @@
 
       el.innerHTML =
         '<div class="palette-item-main">' +
-          '<div class="palette-item-title">' +
-            '<span>' + escapeHtml(dispTitle) + '</span>' +
-            '<span class="palette-badge palette-badge-' + item.type + '">' + typeBadge + '</span>' +
-          '</div>' +
+          '<div class="palette-item-title"><span>' + escapeHtml(dispTitle) + '</span></div>' +
           (metaHtml ? '<div class="palette-item-meta">' + metaHtml + '</div>' : '') +
-        '</div>' +
-        '<span class="palette-item-enter">↵</span>';
+        '</div>';
 
       el.addEventListener("click", function () {
         selectItem(idx);
+      });
+      el.addEventListener("mousemove", function () {
+        if (activeIndex !== idx) {
+          activeIndex = idx;
+          updateActiveOption();
+        }
       });
 
       resultsBox.appendChild(el);
     });
 
+    updateActiveOption();
     scrollActiveIntoView();
   }
 
@@ -191,19 +237,29 @@
 
   function fetchResults(query) {
     var q = query.trim().toLowerCase();
-    var sysCmds = getSystemCommands();
+    var version = ++requestVersion;
+    if (requestController) requestController.abort();
+    var controller = new AbortController();
+    requestController = controller;
+
+    var sysCmds = q ? getSystemCommands() : [];
     var filteredCmds = sysCmds.filter(function (cmd) {
-      return !q || cmd.title.toLowerCase().indexOf(q) !== -1 || cmd.description.toLowerCase().indexOf(q) !== -1;
+      return cmd.title.toLowerCase().indexOf(q) !== -1 || cmd.description.toLowerCase().indexOf(q) !== -1;
     });
 
-    fetch("/api/search?q=" + encodeURIComponent(q))
+    function isCurrent() {
+      return version === requestVersion && overlay.open;
+    }
+
+    fetch("/api/search?q=" + encodeURIComponent(q), { signal: controller.signal })
       .then(function (res) {
         if (!res.ok) return [];
         return res.json();
       })
       .then(function (projects) {
+        if (!isCurrent()) return [];
         if (q && projects.length === 0) {
-          return fetch("/api/search?q=")
+          return fetch("/api/search?q=", { signal: controller.signal })
             .then(function (r) { return r.ok ? r.json() : []; })
             .then(function (allProjects) {
               return allProjects.filter(function (p) { return matchesProjectQuery(p, q); });
@@ -212,11 +268,13 @@
         return projects;
       })
       .then(function (projects) {
+        if (!isCurrent()) return;
         items = filteredCmds.concat(projects);
         activeIndex = 0;
         renderList();
       })
-      .catch(function () {
+      .catch(function (error) {
+        if (!isCurrent() || error.name === "AbortError") return;
         items = filteredCmds;
         activeIndex = 0;
         renderList();
@@ -236,31 +294,30 @@
   }
 
   window.addEventListener("siteflow:langchange", function () {
-    if (!overlay.hidden) {
+    if (overlay.open) {
       fetchResults(input.value);
     }
   });
 
-  // Keyboard navigation inside palette
   input.addEventListener("keydown", function (e) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (items.length > 0) {
         activeIndex = (activeIndex + 1) % items.length;
-        renderList();
+        updateActiveOption();
+        scrollActiveIntoView();
       }
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (items.length > 0) {
         activeIndex = (activeIndex - 1 + items.length) % items.length;
-        renderList();
+        updateActiveOption();
+        scrollActiveIntoView();
       }
     } else if (e.key === "Enter") {
       e.preventDefault();
       selectItem(activeIndex);
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      closePalette();
     }
   });
 
@@ -271,12 +328,11 @@
     }, 120);
   });
 
-  // Global hotkeys
   document.addEventListener("keydown", function (e) {
-    // Cmd+K / Ctrl+K
+    if (e.isComposing || e.keyCode === 229) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      if (overlay.hidden) {
+      if (!overlay.open) {
         openPalette();
       } else {
         closePalette();
@@ -284,26 +340,21 @@
       return;
     }
 
-    // Slash shortcut when not typing
-    if (e.key === "/" && overlay.hidden) {
-      var tag = (document.activeElement && document.activeElement.tagName) || "";
-      if (tag !== "INPUT" && tag !== "TEXTAREA" && !document.activeElement.isContentEditable) {
+    if (e.key === "/" && !overlay.open) {
+      var activeElement = document.activeElement;
+      var tag = (activeElement && activeElement.tagName) || "";
+      if (["INPUT", "TEXTAREA", "SELECT"].indexOf(tag) === -1 && !activeElement.isContentEditable) {
         e.preventDefault();
         openPalette();
       }
-      return;
-    }
-
-    if (e.key === "Escape" && !overlay.hidden) {
-      closePalette();
     }
   });
 
-  // Open triggers
   document.addEventListener("click", function (e) {
-    if (e.target.closest('[data-action="open-palette"], #cmd-k-trigger')) {
+    var trigger = e.target.closest('[data-action="open-palette"], #cmd-k-trigger');
+    if (trigger) {
       e.preventDefault();
-      openPalette();
+      openPalette(trigger);
     }
   });
 
