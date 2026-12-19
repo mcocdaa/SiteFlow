@@ -25,7 +25,7 @@ async function main() {
 
   // Trigger Cmd+K
   await lightPage.click('#cmd-k-trigger');
-  await lightPage.waitForSelector('#cmd-palette:not([hidden])');
+  await lightPage.waitForSelector('#cmd-palette[open]');
   await lightPage.waitForTimeout(300); // Wait for fade in animation
 
   await lightPage.screenshot({
@@ -57,7 +57,7 @@ async function main() {
 
   // Trigger Cmd+K
   await darkPage.click('#cmd-k-trigger');
-  await darkPage.waitForSelector('#cmd-palette:not([hidden])');
+  await darkPage.waitForSelector('#cmd-palette[open]');
   await darkPage.waitForTimeout(300);
 
   await darkPage.screenshot({

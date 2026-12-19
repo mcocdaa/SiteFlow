@@ -111,6 +111,8 @@ async function main() {
 
     const palette = await page.$('#cmd-palette');
     assert(await palette.isVisible(), 'Command palette should open on Ctrl+K');
+    const defaultTitles = await page.$$('.palette-group-title');
+    assert(defaultTitles.length === 0, 'Empty search should show projects without command groups');
 
     // Type search query
     await page.fill('#palette-input', 'Playwright');

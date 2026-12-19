@@ -31,10 +31,13 @@
   var secretDismissBtn = dialog.querySelector("[data-tokens-secret-dismiss]");
 
   var listEl = dialog.querySelector("[data-tokens-list]");
-  var countEl = dialog.querySelector("[data-tokens-count]");
   var loadingEl = dialog.querySelector("[data-tokens-loading]");
   var emptyEl = dialog.querySelector("[data-tokens-empty]");
   var refreshBtn = dialog.querySelector("[data-tokens-refresh]");
+  var listSectionEl = dialog.querySelector("[data-tokens-list-section]");
+  var createSectionEl = dialog.querySelector("[data-tokens-create-section]");
+  var createOpenBtn = dialog.querySelector("[data-tokens-create-open]");
+  var createCancelBtn = dialog.querySelector("[data-tokens-create-cancel]");
 
   var ALL_SCOPES = [
     "read",
@@ -51,17 +54,6 @@
     readonly: ["read"],
     blog: ["read", "posts:write"],
     admin: ALL_SCOPES.slice()
-  };
-
-  var TYPE_LABELS = {
-    space: { key: "tokens.type_space", fallback: "空间" },
-    blog: { key: "tokens.type_blog", fallback: "博客" },
-    resume: { key: "tokens.type_resume", fallback: "简历" },
-    bottle: { key: "tokens.type_bottle", fallback: "漂流瓶" },
-    link: { key: "tokens.type_link", fallback: "外链" },
-    html: { key: "tokens.type_static", fallback: "静态" },
-    zip: { key: "tokens.type_static", fallback: "静态" },
-    static: { key: "tokens.type_static", fallback: "静态" }
   };
 
   var issuedTokens = [];
@@ -277,21 +269,10 @@
       chip.setAttribute("data-token-project-slug", proj.slug);
       chip.setAttribute("aria-pressed", isSelected ? "true" : "false");
 
-      var typeMeta = TYPE_LABELS[proj.type] || TYPE_LABELS.static;
-      var typeBadge = document.createElement("span");
-      typeBadge.className = "tokens-project-type";
-      typeBadge.textContent = t(typeMeta.key, null, typeMeta.fallback);
-      chip.appendChild(typeBadge);
-
       var nameSpan = document.createElement("span");
       nameSpan.className = "tokens-project-name";
       nameSpan.textContent = fullPath;
       chip.appendChild(nameSpan);
-
-      var slugCode = document.createElement("code");
-      slugCode.className = "tokens-project-slug";
-      slugCode.textContent = proj.slug;
-      chip.appendChild(slugCode);
 
       projectsListEl.appendChild(chip);
     });
@@ -328,12 +309,22 @@
     return time <= Date.now();
   }
 
+  function summarizeScopes(scopes) {
+    if (sameSet(scopes, PRESETS.readonly)) {
+      return t("tokens.preset_readonly", null, "只读");
+    }
+    if (sameSet(scopes, PRESETS.blog)) {
+      return t("tokens.preset_blog", null, "博客写作");
+    }
+    if (scopes.indexOf("admin") !== -1 || sameSet(scopes, PRESETS.admin)) {
+      return t("tokens.preset_admin", null, "完全管理");
+    }
+    return t("tokens.custom_scopes", { n: scopes.length }, "自定义 " + scopes.length + " 项权限");
+  }
+
   function renderTokensList() {
     if (!listEl) return;
     listEl.textContent = "";
-    if (countEl) {
-      countEl.textContent = String(issuedTokens.length);
-    }
     if (loadingEl) loadingEl.hidden = !loading;
     if (emptyEl) emptyEl.hidden = loading || issuedTokens.length > 0;
     if (loading || issuedTokens.length === 0) return;
@@ -348,7 +339,6 @@
 
       var head = document.createElement("div");
       head.className = "token-item-head";
-
       var ident = document.createElement("div");
       ident.className = "token-item-ident";
 
@@ -358,8 +348,8 @@
       ident.appendChild(nameEl);
 
       var prefixEl = document.createElement("code");
-      prefixEl.className = "token-prefix-pill";
-      prefixEl.textContent = (item.prefix || "sft_") + "...";
+      prefixEl.className = "token-prefix";
+      prefixEl.textContent = (item.prefix || "sft_") + "…";
       ident.appendChild(prefixEl);
 
       if (expired) {
@@ -368,7 +358,6 @@
         expBadge.textContent = t("tokens.badge_expired", null, "已过期");
         ident.appendChild(expBadge);
       }
-
       head.appendChild(ident);
 
       var revokeBtn = document.createElement("button");
@@ -381,67 +370,61 @@
       revokeBtn.setAttribute("aria-label", revokeTip);
       revokeBtn.appendChild(cloneIcon("trash"));
       head.appendChild(revokeBtn);
-
       card.appendChild(head);
 
-      var tagsRow = document.createElement("div");
-      tagsRow.className = "token-item-tags";
-
-      (item.scopes || []).forEach(function (scope) {
-        var pill = document.createElement("span");
-        pill.className = "token-scope-pill" + (scope === "admin" ? " is-admin" : "");
-        pill.textContent = scope;
-        tagsRow.appendChild(pill);
-      });
+      var summaryRow = document.createElement("div");
+      summaryRow.className = "token-item-summary";
+      var scopeSummary = document.createElement("span");
+      scopeSummary.textContent = summarizeScopes(item.scopes || []);
+      summaryRow.appendChild(scopeSummary);
 
       var slugs = item.allowed_slugs || [];
+      var targetSummary = document.createElement("span");
+      targetSummary.className = "token-target-summary";
       if (slugs.length === 0) {
-        var sitePill = document.createElement("span");
-        sitePill.className = "token-target-pill is-site-wide";
-        sitePill.textContent = t("tokens.scope_site_wide", null, "全站");
-        tagsRow.appendChild(sitePill);
+        targetSummary.textContent = t("tokens.scope_site_wide", null, "全站");
       } else {
-        slugs.forEach(function (slug) {
-          var slugPill = document.createElement("span");
-          slugPill.className = "token-target-pill";
-          slugPill.textContent = slug;
-          if (pathMap[slug]) {
-            setHoverTip(slugPill, pathMap[slug]);
-          }
-          tagsRow.appendChild(slugPill);
-        });
+        targetSummary.textContent = t(
+          "tokens.target_limited",
+          { n: slugs.length },
+          "限定 " + slugs.length + " 个项目"
+        );
+        targetSummary.tabIndex = 0;
+        setHoverTip(targetSummary, slugs.map(function (slug) { return pathMap[slug] || slug; }).join("、"));
       }
-      card.appendChild(tagsRow);
+      summaryRow.appendChild(targetSummary);
+      card.appendChild(summaryRow);
 
       var metaRow = document.createElement("div");
       metaRow.className = "token-item-meta";
-
-      var createdSpan = document.createElement("span");
-      createdSpan.textContent =
-        t("tokens.meta_created", null, "创建") + ": " + formatDateTime(item.created_at);
-      metaRow.appendChild(createdSpan);
+      var expiresSpan = document.createElement("span");
+      expiresSpan.textContent =
+        t("tokens.meta_expires", null, "有效期") +
+        "：" +
+        (item.expires_at ? formatDateTime(item.expires_at) : t("tokens.expiry_never", null, "永不过期"));
+      metaRow.appendChild(expiresSpan);
 
       var lastUsedSpan = document.createElement("span");
       lastUsedSpan.textContent =
         t("tokens.meta_last_used", null, "最近使用") +
-        ": " +
-        (item.last_used_at
-          ? formatDateTime(item.last_used_at)
-          : t("tokens.meta_never_used", null, "从未使用"));
+        "：" +
+        (item.last_used_at ? formatDateTime(item.last_used_at) : t("tokens.meta_never_used", null, "从未使用"));
       metaRow.appendChild(lastUsedSpan);
-
-      var expiresSpan = document.createElement("span");
-      expiresSpan.textContent =
-        t("tokens.meta_expires", null, "有效期") +
-        ": " +
-        (item.expires_at
-          ? formatDateTime(item.expires_at)
-          : t("tokens.expiry_never", null, "永不过期"));
-      metaRow.appendChild(expiresSpan);
-
       card.appendChild(metaRow);
       listEl.appendChild(card);
     });
+  }
+
+  function showListView() {
+    if (createSectionEl) createSectionEl.hidden = true;
+    if (listSectionEl) listSectionEl.hidden = false;
+  }
+
+  function showCreateView() {
+    hideSecretBanner();
+    if (listSectionEl) listSectionEl.hidden = true;
+    if (createSectionEl) createSectionEl.hidden = false;
+    if (nameInput) nameInput.focus();
   }
 
   function showSecretBanner(plaintext) {
@@ -578,7 +561,7 @@
 
     submitting = true;
     if (submitBtn) submitBtn.disabled = true;
-    if (submitLabel) submitLabel.textContent = t("tokens.creating_btn", null, "生成中…");
+    if (submitLabel) submitLabel.textContent = t("tokens.creating_btn", null, "签发中…");
     try {
       var data = await apiJson("POST", "/api/admin/tokens", {
         name: name,
@@ -589,12 +572,13 @@
       if (data.token) {
         issuedTokens.unshift(data.token);
       }
+      renderTokensList();
+      showListView();
       showSecretBanner(data.plaintext || "");
       if (nameInput) nameInput.value = "";
       if (expirySelect) expirySelect.value = "";
-      renderTokensList();
       showToast(
-        t("tokens.toast_created", null, "API 令牌已生成，请及时复制保存"),
+        t("tokens.toast_created", null, "API 令牌已签发，请及时复制保存"),
         "success",
         "tokens.toast_created"
       );
@@ -603,7 +587,7 @@
     } finally {
       submitting = false;
       if (submitBtn) submitBtn.disabled = false;
-      if (submitLabel) submitLabel.textContent = t("tokens.create_btn", null, "生成令牌");
+      if (submitLabel) submitLabel.textContent = t("tokens.create_btn", null, "签发令牌");
     }
   }
 
@@ -631,6 +615,7 @@
 
   openBtn.addEventListener("click", function () {
     hideTooltip();
+    showListView();
     if (!dialog.open) {
       dialog.showModal();
     }
@@ -646,7 +631,18 @@
   dialog.addEventListener("close", function () {
     hideTooltip();
     hideSecretBanner();
+    showListView();
   });
+
+  if (createOpenBtn) {
+    createOpenBtn.addEventListener("click", showCreateView);
+  }
+  if (createCancelBtn) {
+    createCancelBtn.addEventListener("click", function () {
+      showListView();
+      if (createOpenBtn) createOpenBtn.focus();
+    });
+  }
 
   if (!("closedBy" in HTMLDialogElement.prototype)) {
     var isOutsideDialog = function (e) {
@@ -745,7 +741,7 @@
     renderProjectPicker();
     renderTokensList();
     if (submitLabel && !submitting) {
-      submitLabel.textContent = t("tokens.create_btn", null, "生成令牌");
+      submitLabel.textContent = t("tokens.create_btn", null, "签发令牌");
     }
     if (secretCopyLabelEl) {
       secretCopyLabelEl.textContent = t("tokens.secret_copy", null, "复制令牌");
