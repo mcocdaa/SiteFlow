@@ -59,7 +59,9 @@
   var fileInput = document.getElementById("file-input");
 
   var uploading = false;
-  var failedFiles = [];
+  var results = document.getElementById("upload-results");
+  var retry = document.getElementById("retry-uploads");
+  var failedFiles = new Map();
 
   document.querySelectorAll('[data-action="show-create"]').forEach(function (button) {
     button.addEventListener("click", function () {
@@ -91,8 +93,25 @@
       uploadFiles(Array.from(fileInput.files));
       fileInput.value = "";
     });
-    document.getElementById("retry-uploads").addEventListener("click", function () {
-      uploadFiles(failedFiles.slice());
+    retry.addEventListener("click", function () { retryUploads(Array.from(failedFiles.keys())); });
+    results.addEventListener("click", function (event) {
+      var item = event.target.closest(".upload-result");
+      if (!item) return;
+      if (event.target.closest(".upload-copy")) copyUploadLink(item);
+      if (event.target.closest(".upload-retry")) retryUploads([item]);
+      if (event.target.closest(".upload-dismiss")) {
+        failedFiles.delete(item);
+        item.remove();
+        retry.hidden = failedFiles.size < 2;
+        dropzone.focus();
+      }
+    });
+    results.addEventListener("animationend", function (event) {
+      if (event.animationName === "upload-collapse") event.target.remove();
+    });
+    window.addEventListener("siteflow:langchange", function () {
+      Array.from(results.children).forEach(labelUpload);
+      window.SiteFlowTooltip.refresh();
     });
   }
 
@@ -101,7 +120,7 @@
     return value ? parseInt(value, 10) : null;
   }
 
-  function uploadFile(file, status) {
+  function uploadFile(file, onProgress) {
     return new Promise(function (resolve, reject) {
       var form = new FormData();
       form.append("file", file);
@@ -110,58 +129,135 @@
       var xhr = new XMLHttpRequest();
       xhr.open("POST", "/api/admin/projects/upload");
       xhr.setRequestHeader("X-CSRF-Token", CSRF);
+      xhr.responseType = "json";
       xhr.timeout = 300000;
       xhr.upload.onprogress = function (event) {
-        if (event.lengthComputable) status.textContent = Math.round(event.loaded / event.total * 100) + "%";
+        if (event.lengthComputable && event.loaded < event.total) {
+          onProgress(Math.floor(event.loaded / event.total * 100));
+        }
       };
-      xhr.upload.onload = function () { status.textContent = t("admin.processing"); };
+      xhr.upload.onload = function () { onProgress(100); };
       xhr.onload = function () {
-        try {
-          var data = JSON.parse(xhr.responseText);
-          if (xhr.status < 200 || xhr.status >= 300 || data.ok === false) {
-            throw new Error(data.error ? (window.SiteFlowI18n ? window.SiteFlowI18n.translateText(data.error) : data.error) : t("js.upload_failed"));
-          }
-          resolve(data);
-        } catch (error) { reject(error); }
+        var data = xhr.response;
+        if (xhr.status >= 200 && xhr.status < 300 && data && data.ok && data.project && data.project.slug) {
+          resolve(data.project);
+        } else {
+          reject(new Error((data && data.error) || "js.upload_failed"));
+        }
       };
-      xhr.onerror = xhr.ontimeout = function () { reject(new Error(t("js.network_error"))); };
+      xhr.onerror = xhr.ontimeout = function () { reject(new Error("js.network_error")); };
       xhr.send(form);
     });
+  }
+
+  function labelUpload(item) {
+    var name = item.querySelector(".upload-name").textContent;
+    var message = item.querySelector(".upload-message");
+    function action(selector, key) {
+      var control = item.querySelector(selector);
+      control.dataset.hoverTip = t(key);
+      control.setAttribute("aria-label", t(key) + " " + name);
+    }
+    if (item.classList.contains("is-success")) {
+      var copied = item.classList.contains("is-copied");
+      var manual = item.querySelector("input");
+      action(".upload-copy", copied ? "admin.link_copied" : "admin.copy_link");
+      action("a", "row.view");
+      manual.setAttribute("aria-label", t("admin.copy_manually"));
+      message.classList.toggle("sf-sr-only", manual.hidden);
+      message.textContent = manual.hidden
+        ? t(copied ? "admin.link_copied" : "admin.upload_success")
+        : t("admin.copy_manually");
+    } else if (item.classList.contains("is-error")) {
+      var error = item.dataset.error;
+      message.textContent = error === "js.network_error" || error === "js.upload_failed"
+        ? t(error) : window.SiteFlowI18n.translateText(error);
+      var retryButton = item.querySelector(".upload-retry");
+      retryButton.textContent = t("admin.retry_upload");
+      retryButton.setAttribute("aria-label", retryButton.textContent + " " + name);
+      action(".upload-dismiss", "admin.dismiss_upload");
+    } else if (item.classList.contains("is-processing")) {
+      message.textContent = t("admin.processing");
+    }
+  }
+
+  async function copyUploadLink(item) {
+    var url = item.querySelector("a").href;
+    var field = item.querySelector("input");
+    function feedback(copied) {
+      clearTimeout(item.copyTimer);
+      item.classList.toggle("is-copied", copied);
+      labelUpload(item);
+      window.SiteFlowTooltip.refresh();
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch (error) {
+      field.value = url;
+      field.hidden = false;
+      feedback(false);
+      field.focus();
+      field.select();
+      return;
+    }
+    field.hidden = true;
+    feedback(true);
+    item.copyTimer = setTimeout(function () { feedback(false); }, 1800);
+  }
+
+  async function uploadOne(file) {
+    var item = document.getElementById("upload-result-template").content.firstElementChild.cloneNode(true);
+    var progress = item.querySelector("progress");
+    var percent = item.querySelector(".upload-progress span");
+    item.querySelector(".upload-name").textContent = file.name;
+    progress.setAttribute("aria-label", file.name);
+    results.append(item);
+    function showProgress(value) {
+      if (value < 100) {
+        progress.value = value;
+        percent.textContent = value + "%";
+      } else {
+        item.classList.add("is-processing");
+        labelUpload(item);
+      }
+    }
+    var project;
+    try {
+      project = await uploadFile(file, showProgress);
+    } catch (error) {
+      failedFiles.set(item, file);
+      item.classList.add("is-error");
+      item.dataset.error = error.message;
+      item.querySelector(".upload-recovery").hidden = false;
+    }
+    if (project) {
+      item.classList.add("is-success");
+      item.querySelector("a").href = "/projects/" + project.slug + "/";
+      item.querySelector(".upload-actions").hidden = false;
+    }
+    item.classList.remove("is-processing");
+    item.querySelector(".upload-progress").remove();
+    labelUpload(item);
+  }
+
+  function retryUploads(items) {
+    if (uploading) return;
+    var files = items.map(function (item) { return failedFiles.get(item); });
+    items.forEach(function (item) {
+      failedFiles.delete(item);
+      item.remove();
+    });
+    uploadFiles(files);
   }
 
   async function uploadFiles(files) {
     if (uploading || !files.length) return;
     uploading = true;
-    failedFiles = [];
     dropzone.disabled = true;
-    var results = document.getElementById("upload-results");
-    var retry = document.getElementById("retry-uploads");
-    results.textContent = "";
+    results.classList.remove("is-synced");
     retry.hidden = true;
     try {
-      for (var file of files) {
-        var item = document.createElement("div");
-        item.className = "upload-result";
-        var name = document.createElement("span");
-        name.textContent = file.name;
-        var status = document.createElement("span");
-        status.textContent = t("admin.processing");
-        item.append(name, status);
-        results.append(item);
-        try {
-          var data = await uploadFile(file, status);
-          status.textContent = "";
-          var link = document.createElement("a");
-          link.href = "/projects/" + data.project.slug + "/";
-          link.target = "_blank";
-          link.textContent = t("admin.upload_success");
-          status.append(link);
-        } catch (error) {
-          failedFiles.push(file);
-          status.textContent = t("js.upload_failed") + " · " + error.message;
-          item.classList.add("is-error");
-        }
-      }
+      for (var file of files) await uploadOne(file);
       var response = await fetch(location.href);
       if (!response.ok) throw new Error(t("js.req_failed"));
       var html = new DOMParser().parseFromString(await response.text(), "text/html");
@@ -169,11 +265,12 @@
       if (!list) throw new Error(t("js.req_failed"));
       document.getElementById("project-list").replaceWith(list);
       if (window.SiteFlowI18n) window.SiteFlowI18n.applyI18n();
+      results.classList.add("is-synced");
     } catch (error) { onError(error); }
     finally {
       uploading = false;
       dropzone.disabled = false;
-      retry.hidden = !failedFiles.length;
+      retry.hidden = failedFiles.size < 2;
     }
   }
 

@@ -61,13 +61,67 @@ async function main() {
       { name: '批量一-' + stamp + '.html', mimeType: 'text/html', buffer: Buffer.from('<h1>批量一</h1>') },
       { name: '批量二-' + stamp + '.zip', mimeType: 'application/zip', buffer: Buffer.from('UEsDBBQAAAAIADIcXl3shaAlDAAAAAwAAAAKAAAAaW5kZXguaHRtbLPJMLSL8gyw0QfSAFBLAQIUAxQAAAAIADIcXl3shaAlDAAAAAwAAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsFBgAAAAABAAEAOAAAADQAAAAAAA==', 'base64') }
     ]);
-    await page.waitForFunction(() => !document.querySelector('#retry-uploads').hidden);
+    const success = page.locator('#upload-results .is-success');
+    const failure = page.locator('#upload-results .is-error');
+    await failure.locator('.upload-retry').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#upload-results .upload-result').count(), 2);
-    assert.equal(await page.locator('#upload-results .is-error').count(), 1, '失败文件有明确提示');
-    await page.locator('#retry-uploads').click();
+    assert.equal(await failure.locator('.upload-message').textContent(), '测试上传失败');
+    assert(await page.locator('#retry-uploads').isHidden(), '单个失败项只显示行内重试');
+    const copy = success.getByRole('button', { name: /复制链接/ });
+    const open = success.getByRole('link', { name: /查看/ });
+    await copy.focus();
+    assert.equal(await page.locator('#sf-hover-tooltip').innerText(), '复制链接');
+    const url = await open.evaluate(a => a.href);
+    assert.equal(url, await page.locator('#project-list .row a[target="_blank"]').evaluate(a => a.href));
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+    await copy.press('Enter');
+    await success.locator('.upload-copy[data-hover-tip="链接已复制"]').waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), url, '复制完整的作品地址');
+    await page.locator('#lang-toggle-btn').click();
+    assert.equal(await success.locator('a').getAttribute('data-hover-tip'), 'Open');
+    assert.equal(await failure.locator('.upload-retry').textContent(), 'Retry');
+    await page.locator('#lang-toggle-btn').click();
+    await page.context().clearPermissions();
+    await page.context().grantPermissions([], { origin: base });
+    await success.locator('.upload-copy').click();
+    const manualLink = success.getByRole('textbox', { name: '请手动复制链接' });
+    assert.equal(await manualLink.inputValue(), url, '剪贴板不可用时显示同一个地址');
+    assert(await manualLink.evaluate(el => document.activeElement === el && el.selectionStart === 0
+      && el.selectionEnd === el.value.length), '手动复制时链接已全部选中');
+    await page.context().clearPermissions();
+    const [work] = await Promise.all([page.waitForEvent('popup'), open.click()]);
+    assert.equal(await work.locator('h1').innerText(), 'ZIP', '新标签打开上传的作品');
+    await work.close();
+    await page.bringToFront();
+    await page.mouse.move(0, 0);
+    await page.locator('#dropzone').focus();
+    await success.waitFor({ state: 'detached', timeout: 8000 });
+    assert(await failure.isVisible(), '成功项收起时保留失败项');
+    await failure.locator('.upload-retry').click();
     await page.waitForFunction(() => !document.querySelector('#dropzone').disabled && document.querySelector('#retry-uploads').hidden);
     assert.equal(await page.locator('#project-list .row').count(), 2, '重试只处理失败文件');
     await page.unroute('**/api/admin/projects/upload');
+    await page.setViewportSize({ width: 390, height: 844 });
+    const names = ['甲.zip', '乙.zip'].map(suffix => '设计讨论会-完整演示文稿-现场放映版-' + suffix);
+    await page.locator('#file-input').setInputFiles(names.map(name => ({
+      name, mimeType: 'application/zip', buffer: Buffer.from('无效压缩包')
+    })));
+    await page.locator('#retry-uploads').waitFor({ state: 'visible' });
+    const filenames = failure.locator('.upload-name');
+    assert.deepEqual(await filenames.allTextContents(), names);
+    assert(await filenames.evaluateAll(items => items.every(el =>
+      el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+      && el.getBoundingClientRect().right <= el.closest('li').querySelector('.upload-retry').getBoundingClientRect().left
+    )), '窄屏上名称末尾可区分，重试按钮不遮住文件名');
+    await page.locator('#upload-panel').screenshot({ path: path.join(artifacts, 'upload-mobile.png') });
+    await page.locator('#retry-uploads').click();
+    await page.locator('#retry-uploads').waitFor({ state: 'visible' });
+    assert.equal(await failure.count(), 2, '批量重试失败后每个文件只保留一行');
+    assert.equal(await page.locator('#project-list .row').count(), 2, '批量重试不重复上传成功项');
+    await failure.first().locator('.upload-dismiss').click();
+    assert(await page.locator('#retry-uploads').isHidden());
+    await failure.locator('.upload-dismiss').click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
     const transfer = await page.evaluateHandle(stamp => {
       const transfer = new DataTransfer();
       transfer.items.add(new File(['<h1>拖拽一</h1>'], '拖拽一-' + stamp + '.html', { type: 'text/html' }));
@@ -157,8 +211,13 @@ async function main() {
     await page.goto(blogUrl + '/posts/new');
     await page.locator('[name="title"]').fill(postTitle);
     await page.locator('[name="body"]').fill('重复网址标识测试');
-    await page.locator('#save-post').click();
-    await page.waitForFunction(() => document.querySelector('#save-state').textContent.includes('重复'));
+    const [duplicate] = await Promise.all([
+      page.waitForResponse('**/api/admin/projects/*/posts'),
+      page.locator('#save-post').click()
+    ]);
+    assert.equal(duplicate.status(), 422, '管理端拒绝重复文章网址');
+    await page.locator('#save-state.is-error').waitFor();
+    assert((await page.locator('#save-state').innerText()).includes('文章网址标识已存在'));
     assert.equal(await page.locator('[name="body"]').inputValue(), '重复网址标识测试');
     await page.goto(editUrl);
     await page.setViewportSize({ width: 390, height: 844 });

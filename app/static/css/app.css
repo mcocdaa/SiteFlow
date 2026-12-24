@@ -496,7 +496,57 @@ main.wrap { padding: 28px 24px 72px; }
 .content-create .dropzone { display: flex; width: 100%; flex-direction: column; align-items: center; gap: 12px; color: var(--text); font-family: inherit; margin: 0; }
 .content-create .dropzone:disabled { opacity: .6; cursor: wait; }
 .content-create .link-row { margin-bottom: 0; }
-.upload-result { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; overflow-wrap: anywhere; }
+#upload-results { padding: 0; margin: 0; list-style: none; }
+.upload-result {
+  display: flex; align-items: center; gap: 10px; min-height: 48px;
+  margin-top: 8px; padding: 6px 8px 6px 14px;
+  border-radius: var(--radius-btn); background: var(--bg);
+  font-size: 14px; color: var(--text);
+}
+.upload-symbol { display: grid; place-items: center; width: 18px; color: var(--text-muted); }
+.upload-info { flex: 1; min-width: 0; }
+.upload-name { display: block; overflow-wrap: anywhere; color: var(--text); }
+.upload-message { font-size: 13px; overflow-wrap: anywhere; }
+.upload-info input {
+  display: block; width: 100%; margin: 4px 0; padding: 5px 8px; border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text); background: var(--surface); font-size: 13px;
+}
+.upload-info input:focus { outline: 2px solid var(--accent); }
+.upload-progress, .upload-actions, .upload-recovery { display: flex; align-items: center; gap: 4px; }
+.upload-progress { width: min(42%, 210px); gap: 10px; color: var(--text-muted); font-size: 13px; }
+.upload-progress progress { flex: 1; min-width: 0; height: 6px; accent-color: var(--accent); }
+.upload-progress progress[value] {
+  appearance: none; border: 0; border-radius: 6px; overflow: clip; background: var(--border);
+}
+.upload-progress progress::-webkit-progress-bar { background: transparent; }
+.upload-progress progress::-webkit-progress-value { border-radius: 6px; background: var(--accent); }
+.upload-progress progress::-moz-progress-bar { border-radius: 6px; background: var(--accent); }
+.upload-progress span { font-variant-numeric: tabular-nums; min-width: 4ch; text-align: right; }
+.upload-result .icon-btn { color: var(--text-muted); min-width: 36px; min-height: 36px; }
+.upload-result:is(.is-success, .is-error) .upload-pending,
+.upload-result:not(.is-success) .upload-ok, .upload-result:not(.is-error) .upload-alert,
+.upload-result:not(.is-copied) .upload-copy svg:last-child,
+.upload-result.is-copied .upload-copy svg:first-child, .upload-result.is-processing .upload-progress,
+#dropzone:disabled ~ #upload-results .upload-recovery { display: none; }
+.upload-ok, .is-copied .upload-copy svg { color: #059669; color: light-dark(#047857, #34d399); }
+.upload-alert, .upload-result.is-error .upload-message { color: #dc2626; color: light-dark(#b91c1c, #fca5a5); }
+.upload-result.is-processing .upload-info { display: flex; align-items: center; gap: 10px; }
+.upload-result.is-processing .upload-message { flex: none; margin-left: auto; color: var(--text-muted); }
+#retry-uploads { margin-top: 8px; }
+#upload-results.is-synced:not(:focus-within) .is-success {
+  interpolate-size: allow-keywords;
+  animation: upload-collapse .2s ease 5s forwards;
+}
+@media (hover: hover) {
+  #upload-results.is-synced:not(:focus-within):hover .is-success { animation: none; }
+}
+@keyframes upload-collapse {
+  from { height: auto; overflow: hidden; }
+  to { height: 0; min-height: 0; margin-top: 0; padding-block: 0; opacity: 0; overflow: hidden; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #upload-results.is-synced:not(:focus-within) .is-success { animation-duration: 0s; }
+}
 .is-error { color: #dc2626; }
 .cover-edit { display: block; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer; }
 .blog-post-count { margin: 0 0 12px; font-size: 13px; color: var(--text-muted); }

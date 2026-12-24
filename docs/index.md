@@ -12,7 +12,7 @@
 
 | 文档 | 内容 |
 |------|------|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 当前产品架构、SQLite WAL 数据模型、扩展边界与安全防线 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 当前产品架构、[管理端静态作品上传](ARCHITECTURE.md#管理端静态作品上传)、SQLite WAL 数据模型、扩展边界与安全防线 |
 | [PLUGIN_DESIGN.md](PLUGIN_DESIGN.md) | 已落地的 `PageSurface` 契约、分层继承、声明式插件包契约与访客提交架构 |
 | [API_V1.md](API_V1.md) | Agent-Ready `/api/v1/*` REST 接口指南、细粒度令牌权限矩阵与 `curl` 示例 |
 | [PLUGIN_IDEAS.md](PLUGIN_IDEAS.md) | 后续插件与扩展创意备忘 |

@@ -15,8 +15,34 @@
       <span class="muted" data-i18n="admin.drop_multiple">点击选择文件，可多选</span>
     </button>
     <input type="file" id="file-input" accept=".html,.htm,.zip" multiple hidden>
-    <div id="upload-results" role="status" aria-live="polite"></div>
-    <button type="button" class="btn ghost" id="retry-uploads" hidden data-i18n="admin.retry_uploads">重试失败文件</button>
+    <ul id="upload-results" role="list"></ul>
+    <template id="upload-result-template">
+      <li class="upload-result">
+        <span class="upload-symbol upload-pending">{{ icons.icon("upload", 17) }}</span>
+        <span class="upload-symbol upload-ok">{{ icons.icon("check", 18) }}</span>
+        <span class="upload-symbol upload-alert">{{ icons.icon("alert-circle", 17) }}</span>
+        <div class="upload-info" role="status">
+          <bdi class="upload-name"></bdi>
+          <span class="upload-message"></span>
+          <input type="text" readonly hidden data-i18n-aria-label="admin.copy_manually">
+        </div>
+        <div class="upload-progress">
+          <progress max="100"></progress>
+          <span aria-hidden="true"></span>
+        </div>
+        <div class="upload-actions" hidden>
+          <button type="button" class="btn ghost icon-btn upload-copy">
+            {{ icons.icon("copy") }}{{ icons.icon("check") }}
+          </button>
+          <a class="btn ghost icon-btn" target="_blank" rel="noopener">{{ icons.icon("external-link") }}</a>
+        </div>
+        <div class="upload-recovery" hidden>
+          <button type="button" class="btn ghost btn-sm upload-retry"></button>
+          <button type="button" class="btn ghost icon-btn upload-dismiss">{{ icons.icon("x") }}</button>
+        </div>
+      </li>
+    </template>
+    <button type="button" class="btn ghost btn-sm" id="retry-uploads" hidden data-i18n="admin.retry_uploads">重试失败文件</button>
   </div>
   <form id="link-panel" class="link-row create-panel" hidden>
     <input type="url" id="link-url" required aria-label="链接" data-i18n-aria-label="row.label_url" placeholder="https://example.com 作品链接" data-i18n-placeholder="admin.link_placeholder">
