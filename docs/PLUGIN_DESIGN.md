@@ -1,6 +1,12 @@
 # SiteFlow 插件体系设计（PageSurface 契约）
 
-> 状态：已实施（步骤 1–8 与首批消费者均已合入 `main`，对应 PR #55–#64）。本文记录已落地的 `PageSurface` 契约、分层继承、访客提交基础设施与安全不变量。
+> Status: active | Authority: mixed (Part I user-approved; Part II ai-derived)
+
+本文定义 SiteFlow 的 `PageSurface` 契约、能力位匹配、三层分层继承、声明式外部插件包协议与通用访客提交基础设施。
+
+## Part I: User Design
+
+*持久用户锚点（`Authority: user-approved`）：以下架构原则、协议边界与安全不变量跨会话保持，严禁静默破坏。*
 
 ## 0. 术语
 
@@ -30,6 +36,10 @@
 | `tokens` | 白名单 CSS 设计变量（`--accent`、`--accent-soft`、`--bg`、`--surface`、`--radius-card`、`--font-family` 等）与 `icon_overrides` 站内 SVG 图标覆盖；主题插件写、页面模板读；另有四个通用角落避让变量 `--sf-corner-{br,bl,tr,tl}-offset`（默认 `0px`，由占据角落的悬浮组件设置，其他悬浮插件通过 `calc(... + var(--sf-corner-br-offset, 0px))` 避让，无需耦合具体插件类名） |
 | `items` | 页面的可列举条目（`SurfaceItem`：空间子项、博客文章、简历段落），支持 `layout` 类插件接管排布 |
 | `capabilities` | 布尔能力位集合：`has_content`、`has_children`、`has_items`、`has_posts`、`accepts_visitor_input`、`is_personal_profile`、`supports_layout` |
+
+## Part II: AI-Derived Implementation
+
+*可替换派生实现层（`Authority: ai-derived`）：服务于 Part I 的具体模块拆分、存储结构与首批消费者实现。*
 
 ### 2.2 核心契约实现（`app/surface.py` 与 `app/extensions/base.py`）
 

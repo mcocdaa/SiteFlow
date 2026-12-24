@@ -1,5 +1,7 @@
 # 部署
 
+> Status: active | Authority: user-approved
+
 ## 前置
 
 - Docker 与 docker compose

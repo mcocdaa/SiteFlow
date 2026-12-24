@@ -1,6 +1,26 @@
 # SiteFlow 架构说明
 
-> 面向当前运行版本的单一架构文档，取代历史 v1/v2 设计草稿。插件契约与分层继承细则见 [PLUGIN_DESIGN.md](PLUGIN_DESIGN.md)，Agent REST 接口见 [API_V1.md](API_V1.md)。
+> Status: active | Authority: mixed (Part I user-approved; Part II ai-derived)
+
+面向当前运行版本的单一架构文档。插件契约与分层继承细则见 [PLUGIN_DESIGN.md](PLUGIN_DESIGN.md)，Agent REST 接口见 [API_V1.md](API_V1.md)。
+
+## Part I: User Design
+
+*持久用户锚点（`Authority: user-approved`）：跨会话不可静默覆盖或稀释；修改前需摊明权衡并经所有者明确同意。*
+
+1. **产品定位与零构建边界**：SiteFlow 是单容器自托管个人作品画廊与可扩展页面平台（FastAPI + SQLite WAL + Jinja2 + 原生 CSS/JS），严禁引入前端构建链或外部 CDN；界面统一单色 SVG，禁用卡通 Emoji。
+2. **静态制品沙箱**：`/projects/*` 静态文件始终携带不透明源 `CSP: sandbox`；`PROJECTS_SANDBOX=false` 时拒绝启动。模板渲染页（`space` / `blog` / `resume` / `bottle`）保持 Jinja 自动转义并对 `blog` / `bottle` 施加独立严格 CSP。
+3. **上传与资产净化**：ZIP 解压统一拒绝 `..`、绝对路径、符号链接、加密条目、超量条目、超限体积与高膨胀率炸弹；上传 SVG 与插件包 SVG 经 `sanitize_svg` 严格净化。
+4. **单向扩展边界**：核心层（`app/surface.py`、`app/plugins/base.py`、`app/extensions/base.py` 等）严禁出现具体页面类型、插件 ID 或品牌名硬编码。
+5. **鉴权、门禁与外呼防线**：管理写接口统一执行登录（或高权 Bearer 令牌）+ 同源 + CSRF 校验；改密通过 `password_version` / `project_password_version` 立即吊销旧凭证；加锁外链仅门禁通过后返回 `302`（`Cache-Control: no-store`）；外呼走 `app/og.py` 或 `mascot_chat.py` 公网与私网 IP 校验；`/api/v1/*` 强制 `Cache-Control: no-store` 且 `/api/v1/openapi.json` 需鉴权读取。
+
+### 管理端静态作品上传
+
+**用户确认的交互（`Authority: user-approved`）**　根管理页和空间管理页按文件显示进度。上传成功后，浅灰圆角行左侧显示绿色对勾与文件名，右侧提供复制链接、打开作品两个图标。复制成功时图标短暂变为对勾。作品列表已提供长期入口，成功行几秒后收起。失败行保留原因和重试入口。
+
+## Part II: AI-Derived Implementation
+
+*可替换派生实现层（`Authority: ai-derived`）：服务于 Part I；若存在更清晰简洁的实现，可直接重构替换。*
 
 ## 1. 产品模型与运行时拓扑
 
@@ -34,11 +54,9 @@ SiteFlow 是一个单容器自托管的个人作品画廊与可扩展页面平�
 | `resume` | 内置应用插件（叶子） | 自动保存的 JSON Resume 简历与插件隐私控制 |
 | `bottle` | 内置应用插件（叶子） | 基于通用访客提交审核管道的匿名漂流瓶空间 |
 
-### 管理端静态作品上传
+### 管理端静态作品上传实现约定
 
-**用户确认的交互**　根管理页和空间管理页按文件显示进度。上传成功后，浅灰圆角行左侧显示绿色对勾与文件名，右侧提供复制链接、打开作品两个图标。复制成功时图标短暂变为对勾。作品列表已提供长期入口，成功行几秒后收起。失败行保留原因和重试入口。
-
-**实现约定（AI 派生）**　两个入口共用上传模板和逻辑。传输结束后显示处理中，收到服务端返回的作品标识后才提供链接。列表刷新成功后，成功行空闲 5 秒收起，鼠标悬停或焦点在结果区内时暂停。重试仅提交选中的失败文件，多项失败时也可一起重试。复制或刷新失败不触发重新上传。[浏览器回归](../scripts/verify_usability_ui.js)覆盖批量上传、结果操作与重试。
+两个入口共用上传模板和逻辑。传输结束后显示处理中，收到服务端返回的作品标识后才提供链接。列表刷新成功后，成功行空闲 5 秒收起，鼠标悬停或焦点在结果区内时暂停。重试仅提交选中的失败文件，多项失败时也可一起重试。复制或刷新失败不触发重新上传。[浏览器回归](../scripts/verify_usability_ui.js)覆盖批量上传、结果操作与重试。
 
 ## 2. 数据模型（SQLite WAL）
 

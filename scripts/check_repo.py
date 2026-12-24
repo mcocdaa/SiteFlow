@@ -1,5 +1,6 @@
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -28,6 +29,9 @@ _CDN_URL_RE = re.compile(
     r"fonts\.googleapis\.com|fonts\.gstatic\.com)",
     re.IGNORECASE,
 )
+_MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+_MD_LINK_SKIP = ("http://", "https://", "mailto:", "file://", "#")
+_AGENTS_MAX_BYTES = 6144
 
 
 def _parse_js_dict(raw: str, locale: str) -> tuple[dict[str, str], list[str]]:
@@ -237,13 +241,85 @@ def check_templates_and_js(root: Path, i18n_keys: set[str]) -> tuple[tuple[int, 
     return (len(template_files), len(js_files)), errors
 
 
+def _resolve_md_links(root: Path, md: Path, errors: list[str]) -> set[Path]:
+    out: set[Path] = set()
+    rel_md = md.relative_to(root).as_posix()
+    for raw in _MD_LINK_RE.findall(md.read_text(encoding="utf-8")):
+        href = raw.strip().split()[0].split("#", 1)[0]
+        if not href or href.startswith(_MD_LINK_SKIP):
+            continue
+        target = (md.parent / href).resolve()
+        if not target.exists():
+            errors.append(f"broken relative link in {rel_md}: {raw}")
+        out.add(target)
+    return out
+
+
+def _list_docs_files(root: Path) -> list[Path]:
+    docs_dir = root / "docs"
+    if not docs_dir.is_dir():
+        return []
+    proc = subprocess.run(
+        ["git", "ls-files", "docs/*.md"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode == 0:
+        files = sorted({(root / line.strip()).resolve() for line in proc.stdout.splitlines() if line.strip()})
+        # Also include newly created docs/*.md not yet staged during local checks
+        for disk_doc in sorted(docs_dir.glob("*.md")):
+            resolved = disk_doc.resolve()
+            if resolved not in files:
+                files.append(resolved)
+        return sorted(p for p in files if p.is_file())
+    return sorted(p.resolve() for p in docs_dir.glob("*.md") if p.is_file())
+
+
+def check_docs_architecture(root: Path) -> tuple[int, list[str]]:
+    errors: list[str] = []
+    agents = root / "AGENTS.md"
+    ledger = root / "docs" / "README.md"
+
+    if not ledger.is_file():
+        errors.append("missing Layer 2 ledger: docs/README.md")
+        return 0, errors
+
+    if not agents.is_file():
+        errors.append("missing Layer 1 entry: AGENTS.md")
+    else:
+        size = agents.stat().st_size
+        if size > _AGENTS_MAX_BYTES:
+            errors.append(f"AGENTS.md exceeds {_AGENTS_MAX_BYTES} bytes ({size} bytes)")
+        agents_text = agents.read_text(encoding="utf-8")
+        if "git rev-parse --show-superproject-working-tree" not in agents_text:
+            errors.append("AGENTS.md missing upward superproject check")
+        agents_links = _resolve_md_links(root, agents, errors)
+        if ledger.resolve() not in agents_links:
+            errors.append("AGENTS.md does not link to docs/README.md")
+
+    indexed = _resolve_md_links(root, ledger, errors)
+    docs_files = [doc for doc in _list_docs_files(root) if doc != ledger.resolve()]
+    for doc in docs_files:
+        rel = doc.relative_to(root).as_posix()
+        if doc not in indexed:
+            errors.append(f"orphan doc not linked in docs/README.md: {rel}")
+        head = "\n".join(doc.read_text(encoding="utf-8").splitlines()[:10])
+        if "Status:" not in head or "Authority:" not in head:
+            errors.append(f"missing Status:/Authority: in first 10 lines: {rel}")
+
+    return len(docs_files), errors
+
+
 def main() -> int:
     root = Path(__file__).resolve().parent.parent
     i18n_keys, i18n_errors = check_i18n_js(root)
     (dep_count, dev_count), dep_errors = check_dependencies(root)
     (tpl_count, js_count), asset_errors = check_templates_and_js(root, i18n_keys)
+    doc_count, doc_errors = check_docs_architecture(root)
 
-    errors = [*i18n_errors, *dep_errors, *asset_errors]
+    errors = [*i18n_errors, *dep_errors, *asset_errors, *doc_errors]
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
@@ -251,7 +327,7 @@ def main() -> int:
 
     print(
         f"check_repo: OK (i18n={len(i18n_keys)} keys, deps={dep_count}+{dev_count}, "
-        f"templates={tpl_count}, js={js_count})"
+        f"templates={tpl_count}, js={js_count}, docs={doc_count})"
     )
     return 0
 

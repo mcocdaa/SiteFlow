@@ -19,13 +19,13 @@
         {% if project.type in app_icons %}{{ icons.icon(link_icon_name if project.type == 'link' else app_icons[project.type], 12, icon_overrides) }}{% elif icon_overrides and project.type == 'html' and 'globe' in icon_overrides %}{{ icons.icon('globe', 12, icon_overrides) }}{% elif icon_overrides and project.type == 'zip' and 'folder' in icon_overrides %}{{ icons.icon('folder', 12, icon_overrides) }}{% endif %}
         {{ project.type | upper }}
       </span>
-      {% if project.password_hash %}<span class="card-lock" title="受密码保护" data-i18n-title="card.locked">{{ icons.icon("lock", 13, icon_overrides) }}</span>{% endif %}
+      {% if project.password_hash %}<span class="card-lock" data-hover-tip="受密码保护" data-i18n-hover-tip="card.locked">{{ icons.icon("lock", 13, icon_overrides) }}</span>{% endif %}
       {% if project.type not in ('link', 'space') %}
       <button type="button" class="card-preview-btn" data-action="quick-preview" data-slug="{{ project.slug }}" data-title="{{ project.title }}" data-type="{{ project.type }}" data-tip="视口预览" data-i18n-tip="card.preview" aria-label="视口预览" data-i18n-aria-label="card.preview">
         {{ icons.icon("maximize", 14, icon_overrides) }}
       </button>
       {% endif %}
-      {% if project.pinned %}<span class="pin" title="置顶" data-i18n-title="card.pinned">{{ icons.icon("pin", 14, icon_overrides) }}</span>{% endif %}
+      {% if project.pinned %}<span class="pin" data-hover-tip="置顶" data-i18n-hover-tip="card.pinned">{{ icons.icon("pin", 14, icon_overrides) }}</span>{% endif %}
     </div>
     <div class="card-body">
       <h3 data-i18n-auto>{{ project.title }}</h3>

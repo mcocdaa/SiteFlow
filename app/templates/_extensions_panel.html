@@ -240,8 +240,7 @@
   <template data-mascot-skin-tpl="{{ char_id }}">{{ mascot_skins.render_skin(char_id, 52) }}</template>
   {% endfor %}
 
-  <div class="ext-drawer-backdrop" data-ext-drawer-backdrop hidden></div>
-  <aside class="ext-drawer" data-ext-drawer role="dialog" aria-modal="true" aria-labelledby="ext-drawer-title" hidden tabindex="-1">
+  <dialog class="ext-drawer" data-ext-drawer closedby="any" aria-labelledby="ext-drawer-title">
     <div class="ext-drawer-header">
       <div class="ext-drawer-ident">
         <span class="ext-card-icon" data-ext-drawer-icon></span>
@@ -266,5 +265,5 @@
         </div>
       </div>
     </form>
-  </aside>
+  </dialog>
 </section>

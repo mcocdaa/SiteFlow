@@ -562,7 +562,11 @@ def test_unified_header_icon_buttons_across_pages() -> None:
         assert 'data-hover-tip="全站默认插件"' in admin_pages[0]
         assert 'data-i18n-hover-tip="admin.site_extensions"' in admin_pages[0]
         assert '<span data-i18n="admin.site_extensions">' not in admin_pages[0]
-        assert "data-site-ext-active-count" in admin_pages[0]
+        assert "ext-header-badge" not in admin_pages[0]
+        assert "data-site-ext-active-count" not in admin_pages[0]
+        assert '<dialog id="preview-modal"' in admin_pages[0]
+        assert '<dialog class="ext-drawer"' in admin_pages[0]
+        assert "js/tooltip.js" in admin_pages[0]
 
         public_pages = [
             client.get("/").text,

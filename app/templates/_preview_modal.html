@@ -1,6 +1,5 @@
 {% import "icons.html" as icons %}
-<div id="preview-modal" class="preview-modal" hidden aria-hidden="true" role="dialog">
-  <div class="preview-backdrop" data-action="close-preview"></div>
+<dialog id="preview-modal" class="preview-modal" closedby="any" aria-labelledby="preview-title">
   <div class="preview-container">
     <header class="preview-header">
       <div class="preview-meta">
@@ -8,16 +7,16 @@
         <span class="preview-title" id="preview-title" data-i18n="preview.default_title" data-i18n-auto>作品预览</span>
       </div>
       <div class="preview-viewports" role="tablist">
-        <button type="button" class="preview-vbtn active" data-vp="100%" title="桌面端 (100%)" data-i18n-title="preview.vp_desktop_title">
+        <button type="button" class="preview-vbtn active" data-vp="100%" data-hover-tip="桌面端 (100%)" data-i18n-hover-tip="preview.vp_desktop_title" aria-label="桌面端 (100%)" data-i18n-aria-label="preview.vp_desktop_title">
           {{ icons.icon("monitor", 16) }} <span data-i18n="preview.vp_desktop">桌面端</span>
         </button>
-        <button type="button" class="preview-vbtn" data-vp="768px" title="平板 (768px)" data-i18n-title="preview.vp_tablet_title">
+        <button type="button" class="preview-vbtn" data-vp="768px" data-hover-tip="平板 (768px)" data-i18n-hover-tip="preview.vp_tablet_title" aria-label="平板 (768px)" data-i18n-aria-label="preview.vp_tablet_title">
           {{ icons.icon("tablet", 16) }} <span data-i18n="preview.vp_tablet">平板 (768px)</span>
         </button>
-        <button type="button" class="preview-vbtn" data-vp="375px" title="手机 (375px)" data-i18n-title="preview.vp_mobile_title">
+        <button type="button" class="preview-vbtn" data-vp="375px" data-hover-tip="手机 (375px)" data-i18n-hover-tip="preview.vp_mobile_title" aria-label="手机 (375px)" data-i18n-aria-label="preview.vp_mobile_title">
           {{ icons.icon("smartphone", 16) }} <span data-i18n="preview.vp_mobile">手机 (375px)</span>
         </button>
-        <button type="button" class="preview-vbtn icon-only" id="preview-rotate" title="旋转屏幕 (横竖屏切换)" data-i18n-title="preview.rotate" hidden>
+        <button type="button" class="preview-vbtn icon-only" id="preview-rotate" data-hover-tip="旋转屏幕 (横竖屏切换)" data-i18n-hover-tip="preview.rotate" aria-label="旋转屏幕 (横竖屏切换)" data-i18n-aria-label="preview.rotate" hidden>
           {{ icons.icon("refresh-cw", 15) }}
         </button>
       </div>
@@ -58,4 +57,4 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>

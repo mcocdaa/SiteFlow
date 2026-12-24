@@ -6,9 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已存在的 tag（如 v2.4.0）
-        required: true
+        description: 已存在的 tag（如 v2.5.0；留空则仅对当前分支执行 dry-run + 容器冒烟）
+        required: false
         type: string
+        default: ""
+      push:
+        description: 手动触发时是否推送镜像到 GHCR 并创建 Release（默认 false，仅 dry-run）
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -28,6 +34,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: Verify version matches git tag
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
         run: |
           RAW_TAG="${{ inputs.tag || github.ref_name }}"
           EXPECTED="${RAW_TAG#v}"
@@ -63,7 +70,7 @@ jobs:
         run: ADMIN_PASSWORD=ci-secret docker compose config -q
 
   publish:
-    name: Publish image to GHCR
+    name: Smoke & Publish image to GHCR
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -72,6 +79,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
       - name: Verify changelog section for release tag
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
         env:
           RAW_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
@@ -89,18 +97,46 @@ jobs:
           print(f"CHANGELOG.md verified for {version}")
           PY
           fi
+      - uses: docker/setup-buildx-action@v4
+      - name: Build local image for container smoke test
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: siteflow:release-smoke
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run container smoke test
+        run: |
+          docker run -d --name siteflow-release-smoke -p 18000:8000 \
+            -e ADMIN_PASSWORD=ci-password -e COOKIE_SECURE=false siteflow:release-smoke
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:18000/healthz && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:18000/healthz
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18000/)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18000/admin)" = "303"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18000/api/search)" = "200"
+      - name: Clean up smoke container
+        if: always()
+        run: docker rm -f siteflow-release-smoke || true
       - name: Resolve lowercase image name
         id: image
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.push == true && inputs.tag != '')
         run: |
           IMAGE="$(printf 'ghcr.io/%s/siteflow' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
           echo "name=${IMAGE}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.push == true && inputs.tag != '')
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.push == true && inputs.tag != '')
         uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.name }}
@@ -109,8 +145,10 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
             type=semver,pattern=v{{version}},value=${{ inputs.tag }}
             type=raw,value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' }}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
-      - uses: docker/build-push-action@v7
+            type=raw,value=latest,enable=${{ (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'workflow_dispatch' && inputs.push == true && startsWith(inputs.tag, 'v') && !contains(inputs.tag, '-')) }}
+      - name: Push image to GHCR
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.push == true && inputs.tag != '')
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
@@ -119,7 +157,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.push == true && inputs.tag != '')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
