@@ -92,7 +92,7 @@
         <div class="tokens-secret-box">
           <code class="tokens-secret-code" data-tokens-secret-value></code>
           <button type="button" class="btn primary btn-sm" data-tokens-copy-secret>
-            <span class="tokens-copy-icon" data-tokens-copy-icon aria-hidden="true"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span>
+            <span class="tokens-copy-icon" data-tokens-copy-icon aria-hidden="true">{{ icons.icon("copy", 14) }}</span>
             <span data-tokens-copy-label data-i18n="tokens.secret_copy">复制令牌</span>
           </button>
         </div>
@@ -214,7 +214,7 @@
 
       <template data-token-icon-tpl="trash">{{ icons.icon("trash", 15) }}</template>
       <template data-token-icon-tpl="check">{{ icons.icon("check", 14) }}</template>
-      <template data-token-icon-tpl="copy"><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></template>
+      <template data-token-icon-tpl="copy">{{ icons.icon("copy", 14) }}</template>
     </div>
   </dialog>
   {% include "_preview_modal.html" %}
