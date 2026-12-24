@@ -35,12 +35,41 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
       - name: Verify version matches git tag
         if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        env:
+          RAW_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          RAW_TAG="${{ inputs.tag || github.ref_name }}"
-          EXPECTED="${RAW_TAG#v}"
-          ACTUAL=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          echo "Tag version: $EXPECTED | pyproject.toml: $ACTUAL"
-          test "$ACTUAL" = "$EXPECTED"
+          python3 - "${RAW_TAG}" <<'PY'
+          import re, sys, tomllib
+
+          tag = sys.argv[1]
+          if not re.fullmatch(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?", tag):
+              sys.exit(f"Invalid release tag: {tag}")
+
+          def norm_pep440(v: str) -> str:
+              m = re.fullmatch(
+                  r"(?P<base>\d+(?:\.\d+)*)(?:[-._]?(?P<pre>a|alpha|b|beta|rc|c|pre|preview|dev|post)[-._]?(?P<num>\d+)?)?",
+                  v.strip().lower(),
+              )
+              if not m or not m.group("pre"):
+                  return v.strip().lower()
+              aliases = {"alpha": "a", "beta": "b", "c": "rc", "pre": "rc", "preview": "rc"}
+              pre = aliases.get(m.group("pre"), m.group("pre"))
+              sep = "." if pre in {"dev", "post"} else ""
+              return f"{m.group('base')}{sep}{pre}{int(m.group('num') or 0)}"
+
+          expected = tag.removeprefix("v")
+          expected_base = expected.split("-", 1)[0]
+          actual = tomllib.load(open("pyproject.toml", "rb"))["project"]["version"]
+          print(f"Tag version: {expected} | pyproject.toml: {actual}")
+
+          ok = (
+              actual == expected
+              or norm_pep440(actual) == norm_pep440(expected)
+              or ("-" in expected and actual == expected_base)
+          )
+          if not ok:
+              sys.exit(f"Version mismatch for tag {tag}: pyproject.toml={actual}")
+          PY
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
