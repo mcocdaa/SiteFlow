@@ -202,7 +202,7 @@
         "Reset context ({n} turns)"
       )
       : tr("blog.ext.mascot.chat_reset_ctx", "重置对话上下文", "Reset conversation context");
-    chatResetBtn.setAttribute("title", label);
+    chatResetBtn.setAttribute("data-hover-tip", label);
     chatResetBtn.setAttribute("aria-label", label);
   }
 
@@ -535,9 +535,9 @@
       ? tr("blog.ext.mascot.zoom_out", "缩小看板娘", "Shrink mascot")
       : tr("blog.ext.mascot.zoom_in", "放大看板娘", "Enlarge mascot");
     zoomBtn.setAttribute("aria-pressed", isZoomed ? "true" : "false");
-    zoomBtn.setAttribute("data-i18n-title", key);
+    zoomBtn.setAttribute("data-i18n-hover-tip", key);
     zoomBtn.setAttribute("data-i18n-aria-label", key);
-    zoomBtn.setAttribute("title", label);
+    zoomBtn.setAttribute("data-hover-tip", label);
     zoomBtn.setAttribute("aria-label", label);
     if (zoomInIcon) zoomInIcon.hidden = isZoomed;
     if (zoomOutIcon) zoomOutIcon.hidden = !isZoomed;

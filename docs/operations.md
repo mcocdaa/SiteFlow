@@ -1,5 +1,7 @@
 # 运维
 
+> Status: active | Authority: user-approved
+
 ## 数据与备份
 
 数据全部位于 `./data`（容器内 `/data`）：
@@ -41,8 +43,8 @@ git tag -a vX.Y.Z -m "SiteFlow vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-推送 tag 会触发 `.github/workflows/release.yml`：测试 → 构建并推送镜像到
-`ghcr.io/mcocdaa/siteflow`（semver + latest）→ 自动创建 GitHub Release。
+推送 tag 会触发 `.github/workflows/release.yml`：测试 → 本地构建并执行容器冒烟 → 推送镜像到
+`ghcr.io/mcocdaa/siteflow`（semver + latest）→ 自动创建 GitHub Release（手动 `workflow_dispatch` 默认仅 dry-run + 容器冒烟，勾选 `push` 且提供 `tag` 才推送）。
 版本记录维护在 [CHANGELOG.md](../CHANGELOG.md)。
 
 用户侧升级（使用发布镜像，不本地构建）：

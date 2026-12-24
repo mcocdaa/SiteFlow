@@ -1,5 +1,7 @@
 # SiteFlow API v1 接入指南
 
+> Status: active | Authority: mixed (Part I user-approved; Part II ai-derived)
+
 SiteFlow `/api/v1/*` 是面向通用 AI Agent、CLI 工具与 CI/CD 流水线的统一 REST 接口，提供**细粒度可吊销令牌**、**作用域隔离**、**鉴权 OpenAPI 3.1 自发现**，以及覆盖项目树、博客写作与插图、结构化内容（简历/空间/漂流瓶）、静态 HTML/ZIP 幂等部署、扩展配置与访客审核的完整闭环。
 
 ## 认证方式

@@ -11,7 +11,6 @@
 <body>
   {% import "icons.html" as icons %}
   {% import "_admin_rows.html" as rows %}
-  {% set site_active_count = (site_ext_catalog | default([]) | selectattr('enabled') | list | length) %}
   <header class="site-header">
     <div class="wrap row-between">
       <a class="brand" href="/">{{ icons.icon("arrow-left") }}<span data-i18n-auto>{{ site_title }}</span></a>
@@ -20,7 +19,6 @@
         {% if site_ext_catalog is defined %}
         <button type="button" class="header-icon-btn site-ext-trigger" id="site-ext-open-btn" data-action="open-site-extensions" aria-haspopup="dialog" aria-controls="site-ext-dialog" data-hover-tip="全站默认插件" data-i18n-hover-tip="admin.site_extensions" aria-label="全站默认插件" data-i18n-aria-label="admin.site_extensions">
           {{ icons.icon("puzzle", 16) }}
-          <span class="ext-header-badge" data-site-ext-active-count{% if not site_active_count %} hidden{% endif %}>{{ site_active_count }}</span>
         </button>
         {% endif %}
         <button type="button" class="header-icon-btn" id="api-tokens-open-btn" aria-haspopup="dialog" aria-controls="api-tokens-dialog" data-hover-tip="API 令牌" data-i18n-hover-tip="admin.api_tokens" aria-label="API 令牌" data-i18n-aria-label="admin.api_tokens">{{ icons.icon("key", 16) }}</button>
@@ -40,7 +38,7 @@
         <span class="stats-label" data-i18n="admin.stats_7d">近 7 天</span>
         <div class="stats-val"><strong>{{ stats.total_pv_7d }}</strong> <span class="muted">PV</span> · <strong>{{ stats.total_uv_7d }}</strong> <span class="muted">UV</span></div>
       </div>
-      <div class="stats-col stats-chart" title="过去 7 天 PV 趋势" data-i18n-title="admin.stats_trend_tip">
+      <div class="stats-col stats-chart" data-hover-tip="过去 7 天 PV 趋势" data-i18n-hover-tip="admin.stats_trend_tip">
         <span class="stats-label" data-i18n="admin.stats_trend">访问趋势</span>
         {{ stats.sparkline_svg | safe }}
       </div>
@@ -220,6 +218,7 @@
   {% include "_preview_modal.html" %}
   {% include "_command_palette.html" %}
   <script src="{{ static_url('js/i18n.js') }}" defer></script>
+  <script src="{{ static_url('js/tooltip.js') }}" defer></script>
   <script src="{{ static_url('js/admin_ui.js') }}" defer></script>
   <script src="{{ static_url('js/preview.js') }}" defer></script>
   <script src="{{ static_url('js/palette.js') }}" defer></script>

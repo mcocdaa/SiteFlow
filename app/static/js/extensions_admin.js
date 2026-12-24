@@ -15,7 +15,6 @@
 
   var siteDialogEl = scope === "site" ? document.getElementById("site-ext-dialog") : null;
   var siteOpenBtn = scope === "site" ? document.getElementById("site-ext-open-btn") : null;
-  var siteActiveCountEl = scope === "site" ? document.querySelector("[data-site-ext-active-count]") : null;
 
   var gridEl = panel.querySelector("[data-ext-grid]");
   var searchEl = panel.querySelector("[data-ext-search]");
@@ -27,7 +26,6 @@
   var packUploadBtn = panel.querySelector("[data-ext-pack-upload]");
   var packsListEl = panel.querySelector("[data-ext-packs-list]");
 
-  var drawerBackdropEl = panel.querySelector("[data-ext-drawer-backdrop]");
   var drawerEl = panel.querySelector("[data-ext-drawer]");
   var drawerIconEl = panel.querySelector("[data-ext-drawer-icon]");
   var drawerTitleEl = panel.querySelector("[data-ext-drawer-title]");
@@ -68,16 +66,6 @@
     }
   }
 
-  function syncSiteHeaderCount() {
-    if (!siteActiveCountEl) return;
-    var activeCount = 0;
-    catalog.forEach(function (item) {
-      if (item.enabled) activeCount += 1;
-    });
-    siteActiveCountEl.textContent = String(activeCount);
-    siteActiveCountEl.hidden = activeCount === 0;
-  }
-
   if (siteDialogEl) {
     if (siteOpenBtn) {
       siteOpenBtn.addEventListener("click", function () {
@@ -87,12 +75,12 @@
     }
     siteDialogEl.querySelectorAll("[data-site-ext-close]").forEach(function (btn) {
       btn.addEventListener("click", function () {
-        if (drawerEl && !drawerEl.hidden) closeDrawer();
+        if (drawerEl && drawerEl.open) closeDrawer();
         siteDialogEl.close();
       });
     });
     siteDialogEl.addEventListener("cancel", function (event) {
-      if (drawerEl && !drawerEl.hidden) {
+      if (drawerEl && drawerEl.open) {
         event.preventDefault();
         closeDrawer();
       }
@@ -104,10 +92,10 @@
       };
       var pressedOutside = false;
       siteDialogEl.addEventListener("pointerdown", function (e) {
-        pressedOutside = (!drawerEl || drawerEl.hidden) && isOutsideDialog(e);
+        pressedOutside = (!drawerEl || !drawerEl.open) && isOutsideDialog(e);
       });
       siteDialogEl.addEventListener("pointerup", function (e) {
-        if (pressedOutside && (!drawerEl || drawerEl.hidden) && isOutsideDialog(e)) {
+        if (pressedOutside && (!drawerEl || !drawerEl.open) && isOutsideDialog(e)) {
           siteDialogEl.close();
         }
         pressedOutside = false;
@@ -665,7 +653,6 @@
     catalog.forEach(function (item) {
       gridEl.appendChild(buildCardNode(item));
     });
-    syncSiteHeaderCount();
     applyFilters();
   }
 
@@ -678,7 +665,6 @@
     } else {
       gridEl.appendChild(fresh);
     }
-    syncSiteHeaderCount();
     applyFilters();
   }
 
@@ -1666,7 +1652,7 @@
 
   function openDrawer(extId, triggerEl) {
     var item = findExt(extId);
-    if (!item || !drawerEl || !drawerBackdropEl) return;
+    if (!item || !drawerEl) return;
     hideTooltip();
     activeExtId = extId;
     lastTrigger = triggerEl || document.activeElement;
@@ -1751,32 +1737,38 @@
     drawerInitialValues = collectDrawerFields().all;
     activeGroup = groups.length ? groups[0].id : "";
 
-    drawerBackdropEl.hidden = false;
-    drawerEl.hidden = false;
-    if (!siteDialogEl) document.body.classList.add("ext-drawer-open");
+    if (!drawerEl.open) {
+      if (typeof drawerEl.showModal === "function") {
+        drawerEl.showModal();
+      } else {
+        drawerEl.setAttribute("open", "");
+      }
+    }
     requestAnimationFrame(function () {
-      drawerBackdropEl.classList.add("is-open");
-      drawerEl.classList.add("is-open");
       syncAllLineEditors();
-      drawerEl.focus();
     });
   }
 
-  function closeDrawer() {
-    if (!drawerEl || !drawerBackdropEl || drawerEl.hidden) return;
+  function handleDrawerClosed() {
     hideTooltip();
     cleanupLineEditors();
-    drawerEl.classList.remove("is-open");
-    drawerBackdropEl.classList.remove("is-open");
-    document.body.classList.remove("ext-drawer-open");
-    drawerEl.hidden = true;
-    drawerBackdropEl.hidden = true;
+    if (drawerEl) drawerEl.returnValue = "";
     activeExtId = null;
     drawerInitialValues = {};
     if (lastTrigger && typeof lastTrigger.focus === "function" && document.contains(lastTrigger)) {
       lastTrigger.focus();
     }
     lastTrigger = null;
+  }
+
+  function closeDrawer() {
+    if (!drawerEl || !drawerEl.open) return;
+    if (typeof drawerEl.close === "function") {
+      drawerEl.close();
+    } else {
+      drawerEl.removeAttribute("open");
+      handleDrawerClosed();
+    }
   }
 
   function syncDrawerSecrets(updatedExt) {
@@ -2058,16 +2050,25 @@
     }
   });
 
-  if (drawerBackdropEl) {
-    drawerBackdropEl.addEventListener("click", closeDrawer);
-  }
-
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && drawerEl && !drawerEl.hidden && (!siteDialogEl || !siteDialogEl.open)) {
-      event.preventDefault();
-      closeDrawer();
+  if (drawerEl) {
+    drawerEl.addEventListener("close", handleDrawerClosed);
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      var isOutsideDrawer = function (e) {
+        var r = drawerEl.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      var drawerPressedOutside = false;
+      drawerEl.addEventListener("pointerdown", function (e) {
+        drawerPressedOutside = isOutsideDrawer(e);
+      });
+      drawerEl.addEventListener("pointerup", function (e) {
+        if (drawerPressedOutside && isOutsideDrawer(e)) {
+          closeDrawer();
+        }
+        drawerPressedOutside = false;
+      });
     }
-  });
+  }
 
   panel.addEventListener("change", async function (event) {
     var siteToggle = event.target.closest("[data-ext-site-toggle]");

@@ -1,6 +1,8 @@
 # SiteFlow 后续插件与扩展创意备忘
 
-> 状态：备忘 / 暂缓实施（Backlog）。本文集中记录已评估的后续插件与功能延展方向，当前暂无排期，按需取用。
+> Status: active | Authority: ai-derived
+
+本文集中记录已评估的后续插件与功能延展方向（非约束性备忘，按需取用）。
 
 ## 1. 趣味交互与氛围类（优先落 `mcocdaa/siteflow-plugins`）
 

@@ -1,5 +1,9 @@
 # SiteFlow 文档索引
 
+> Status: active | Authority: ai-derived
+
+用户确认锚点与活跃文档路由总账见 [docs/README.md](README.md)。本页提供面向外部读者的完整目录总览。
+
 ## 核心与用户文档
 
 | 文档 | 内容 |

@@ -206,6 +206,7 @@
     "approved_count": approved_count
   } | tojson }}</script>
   <script src="{{ static_url('js/i18n.js') }}" defer></script>
+  <script src="{{ static_url('js/tooltip.js') }}" defer></script>
   <script src="{{ static_url('js/bottle.js') }}" defer></script>
   {% for src in ext.js_files | default([]) %}
   <script src="{{ src }}" defer></script>

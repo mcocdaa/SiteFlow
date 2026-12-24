@@ -122,17 +122,38 @@
     };
     frame.src = frameUrl;
 
-    modal.hidden = false;
-    modal.setAttribute("aria-hidden", "false");
-    document.body.style.overflow = "hidden";
+    if (window.SiteFlowTooltip && window.SiteFlowTooltip.hide) {
+      window.SiteFlowTooltip.hide();
+    }
+    if (!modal.open) {
+      if (typeof modal.showModal === "function") {
+        modal.showModal();
+      } else {
+        modal.setAttribute("open", "");
+      }
+    }
+  }
+
+  function resetPreviewState() {
+    if (window.SiteFlowTooltip && window.SiteFlowTooltip.hide) {
+      window.SiteFlowTooltip.hide();
+    }
+    frame.src = "about:blank";
+    closeQr();
+    modal.returnValue = "";
   }
 
   function closePreview() {
-    modal.hidden = true;
-    modal.setAttribute("aria-hidden", "true");
-    frame.src = "about:blank";
-    closeQr();
-    document.body.style.overflow = "";
+    if (modal.open) {
+      if (typeof modal.close === "function") {
+        modal.close();
+      } else {
+        modal.removeAttribute("open");
+        resetPreviewState();
+      }
+    } else {
+      resetPreviewState();
+    }
   }
 
   function loadQr() {
@@ -177,8 +198,17 @@
   if (qrBackdrop) qrBackdrop.addEventListener("click", closeQr);
 
   // Close handlers
+  modal.addEventListener("close", resetPreviewState);
+
+  modal.addEventListener("cancel", function (e) {
+    if (qrPopover && !qrPopover.hidden) {
+      e.preventDefault();
+      closeQr();
+    }
+  });
+
   modal.addEventListener("click", function (e) {
-    if (e.target.closest('[data-action="close-preview"]')) {
+    if (e.target === modal || e.target.closest('[data-action="close-preview"]')) {
       closePreview();
     }
   });
@@ -189,18 +219,8 @@
     }
   });
 
-  document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && !modal.hidden) {
-      if (!qrPopover.hidden) {
-        closeQr();
-      } else {
-        closePreview();
-      }
-    }
-  });
-
   window.addEventListener("siteflow:langchange", function (e) {
-    if (!modal.hidden) {
+    if (modal.open) {
       var nextLang = (e && e.detail && e.detail.lang) ? e.detail.lang : getCurrentLang();
       var origZh = titleEl.getAttribute("data-zh-orig") || "";
       if (origZh) {

@@ -105,6 +105,7 @@
   {% for frag in ext_slots.overlay | default([]) %}{{ frag }}{% endfor %}
   {% for frag in ext.body_end_fragments | default([]) %}{{ frag }}{% endfor %}
   <script src="{{ static_url('js/i18n.js') }}" defer></script>
+  <script src="{{ static_url('js/tooltip.js') }}" defer></script>
   {% if has_math %}
   <script src="{{ static_url('vendor/katex/katex.min.js') }}" defer></script>
   {% endif %}

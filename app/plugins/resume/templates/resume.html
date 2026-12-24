@@ -99,6 +99,7 @@
   {% for frag in ext_slots.overlay | default([]) %}{{ frag }}{% endfor %}
   {% for frag in ext.body_end_fragments | default([]) %}{{ frag }}{% endfor %}
   <script src="{{ static_url('js/i18n.js') }}" defer></script>
+  <script src="{{ static_url('js/tooltip.js') }}" defer></script>
   {% for src in ext.js_files | default([]) %}
   <script src="{{ src }}" defer></script>
   {% endfor %}
